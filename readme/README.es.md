@@ -1,8 +1,12 @@
-                                  ████  █   █  ████  ████  ████  █   █
-                                  █     █   █  █     █     █  █  █   █
-                                  ████  █ █ █  ███   ███   ████   █ █ 
-                                    █  ██ ██  █     █     █       █  
-                                  ████  █   █  ████  ████  █       █  
+<div align="center">
+<pre>
+████  █   █  ████  ████  ████  █   █
+█     █   █  █     █     █  █  █   █
+████  █ █ █  ███   ███   ████   █ █ 
+   █  ██ ██  █     █     █       █  
+████  █   █  ████  ████  █       █  
+</pre>
+</div>
 <h1 align="center">Sweepy: Sistema de búsqueda y puntuación de empleos basado en múltiples motores de búsqueda.</h1>
 
 <p align="center">

@@ -1,8 +1,12 @@
-                                  ████  █   █  ████  ████  ████  █   █
-                                  █     █   █  █     █     █  █  █   █
-                                  ████  █ █ █  ███   ███   ████   █ █ 
-                                    █  ██ ██  █     █     █       █  
-                                  ████  █   █  ████  ████  █       █  
+<div align="center">
+<pre>
+████  █   █  ████  ████  ████  █   █
+█     █   █  █     █     █  █  █   █
+████  █ █ █  ███   ███   ████   █ █ 
+   █  ██ ██  █     █     █       █  
+████  █   █  ████  ████  █       █  
+</pre>
+</div>
 <h1 align="center">Sweepy : Outil de recherche d’emploi et d’évaluation des candidats utilisant plusieurs moteurs de recherche.</h1>
 
 <p align="center">
