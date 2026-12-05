@@ -5,7 +5,6 @@ A profile that asks for OpenRoles but names no companies reads
 explicit empty list still means "off".
 """
 
-import pytest
 
 from engine.adapters.openroles_adapter import _targets
 from engine.sources import load_openroles_companies

@@ -1,9 +1,6 @@
 """Tests for ATS tenant harvesting and company-to-board resolution."""
 
 import json
-from pathlib import Path
-
-import pytest
 
 from engine import harvest
 from engine.sources import load_ashby_orgs, merge_harvested

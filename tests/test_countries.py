@@ -11,8 +11,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from engine import countries
-from engine import discovery
+from engine import countries, discovery
 from engine.locations import (
     LocationFilter,
     country_for_search,

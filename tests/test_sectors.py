@@ -6,7 +6,6 @@ import swee
 from engine import sectors
 from engine.sources._common import title_excluded, title_matches
 
-
 ALL_CODES = [
     "11", "13", "15", "17", "19", "21", "23", "25", "27", "29", "31", "33",
     "35", "37", "39", "41", "43", "45", "47", "49", "51", "53", "55",

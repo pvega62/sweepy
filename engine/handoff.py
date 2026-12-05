@@ -122,7 +122,7 @@ def search_links(
     links: List[dict] = []
     for title in wanted:
         q = quote_plus(title)
-        l = quote_plus(place)
+        loc = quote_plus(place)
         for source, template in SOURCES.items():
             if source in _US_ONLY and code and code != "US":
                 continue
@@ -136,7 +136,7 @@ def search_links(
                     continue
                 url = template.format(q=q, city=city)
             else:
-                url = template.format(q=q, l=l, domain=domain)
+                url = template.format(q=q, l=loc, domain=domain)
                 if radius and source == "Indeed":
                     url += f"&radius={radius}"
             links.append(

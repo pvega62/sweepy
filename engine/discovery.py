@@ -46,9 +46,9 @@ from engine.sources import (
     locale_city_hint,
     locale_serves_place,
     locale_sites_for,
+    merge_harvested,
     searches_head_word,
     site_aliases,
-    merge_harvested,
 )
 from engine.sources._common import title_matches
 from engine.sources.computrabajo import city_from as computrabajo_city

@@ -1,6 +1,5 @@
 """The sweep-time flags must reach the pipeline, not stop at the argument parser."""
 import argparse
-import types
 
 import pytest
 

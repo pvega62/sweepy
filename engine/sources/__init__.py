@@ -7,20 +7,32 @@ from engine.sources.ashby import fetch_ashby_org
 from engine.sources.builtinnyc import fetch_builtin
 from engine.sources.computrabajo import (
     base_url as computrabajo_base_url,
+)
+from engine.sources.computrabajo import (
     fetch_computrabajo,
+)
+from engine.sources.computrabajo import (
     search_path as computrabajo_search_path,
 )
 from engine.sources.greenhouse import fetch_greenhouse_board
 from engine.sources.lever import fetch_lever_company
 from engine.sources.locale_boards import (
     LOCALE_SITES,
-    city_hint as locale_city_hint,
     fetch_locale_site,
-    place_state as locale_place_state,
     searches_head_word,
-    serves_place as locale_serves_place,
     site_aliases,
     site_timeout,
+)
+from engine.sources.locale_boards import (
+    city_hint as locale_city_hint,
+)
+from engine.sources.locale_boards import (
+    place_state as locale_place_state,
+)
+from engine.sources.locale_boards import (
+    serves_place as locale_serves_place,
+)
+from engine.sources.locale_boards import (
     sites_for as locale_sites_for,
 )
 from engine.sources.personio import fetch_personio_tenant
@@ -117,10 +129,6 @@ def load_openroles_companies(country: str = "") -> List[str]:
 
 def load_builtin_categories() -> List[str]:
     return _load_lines("builtin_categories.txt")
-
-
-def load_harvested(platform: str) -> List[str]:
-    return _load_lines(f"{platform}_harvested.txt", base_dir=HARVESTED_DIR)
 
 
 def _load_seed_entries(filename: str, base_dir: Optional[str] = None) -> List[dict]:

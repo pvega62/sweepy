@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from engine.filters import (
+    _term_pattern,
     canonical_shift,
     describe,
     detect_shifts,
     filter_jobs,
     mentions_any,
-    _term_pattern,
     wanted_shifts,
 )
 

@@ -7,7 +7,6 @@ pay column that is really a posting date, and a search parameter that is ignored
 without complaint.
 """
 
-import json
 
 import pytest
 import requests

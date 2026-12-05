@@ -7,7 +7,6 @@ requests, and the per-sweep detail budget the Computrabajo reader already uses.
 
 import json
 
-import pytest
 import requests
 
 from engine import discovery

@@ -12,7 +12,7 @@ from engine.adapters.keyed_api_adapter import (
     available_providers,
     describe,
 )
-from engine.engine_defaults import ENGINE_ORDER, DEFAULT_KEYED_API_PROVIDERS
+from engine.engine_defaults import DEFAULT_KEYED_API_PROVIDERS, ENGINE_ORDER
 from engine.sweep_config import normalize_sources
 
 
