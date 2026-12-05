@@ -51,6 +51,182 @@ search:
   # true reads pay from the posting text when a board publishes no pay field.
   salary_from_description: true
 
+  # A posting that arrives with no body scores on its title alone. When true,
+  # Sweepy fetches the text for the highest-ranked roles that lack one, then
+  # scores again. --no-backfill turns it off for one run.
+  backfill: true
+
+  # How many posting pages that budget allows. 40 costs seconds; 0 turns the
+  # fetch off. An existing body is never overwritten.
+  backfill_limit: 40
+
+  # ── Area ───────────────────────────────────────────────────────────────────
+  # Sweepy drops postings whose location falls outside the area you name. Leave
+  # all four settings out and the sweep covers the whole country.
+  #
+  # `location` above already drives the filter: "Austin, TX" keeps Austin,
+  # "TX" keeps the state, and "Remote" or "United States" keeps everything.
+  # Name several places with `locations` instead — the first is still the query
+  # hint, and every one of them is kept.
+  # locations:
+  #   - "New York, NY"
+  #   - "Brooklyn, NY"
+  #   - "Jersey City, NJ"
+  #
+  # Or give a radius. Inside the United States that means a ZIP; everywhere else
+  # it means the city in `location`. Both need the city bundle, which one
+  # command builds (`python tools/fetch_geo_data.py --all`).
+  # zip: "11101"
+  # radius_miles: 25
+  #
+  # Anywhere but the United States, write kilometres. `radius_unit` overrides
+  # the default, which is miles for a US profile and kilometres for every other.
+  # radius_km: 40
+  # radius_unit: km
+  #
+  # true ignores the area entirely. Use it for a national search for a role
+  # that hires remotely.
+  # nationwide: false
+  #
+  # ── Titles in another language ─────────────────────────────────────────────
+  # A sector carries local titles: `sales assistant` for Britain,
+  # `ejecutivo de ventas` for Spain and Latin America. They arrive on their own
+  # from the country in `location`, which is why a London or Santo Domingo
+  # profile searches local words without extra settings.
+  #
+  # Write `locale` to override the country, for instance to keep English titles
+  # while living in Madrid. Known locales: en-GB, en-CA, es, fr, de, pt, it, nl,
+  # sv.
+  # locale: en-GB
+  #
+  # How many local titles may become their own request. 4 keeps a bilingual
+  # sector inside a small budget; 0 removes the cap. These sit beside
+  # `max_queries`, so they never eat the slots your own titles need.
+  # max_locale_queries: 4
+  #
+  # Add your own equivalents when the sector misses your market. These are
+  # searched, not just recognized.
+  # title_aliases:
+  #   "sales representative":
+  #     - "ejecutivo de ventas"
+  #     - "asesor comercial"
+  #
+  # false drops remote postings, even when they match the area.
+  # include_remote: true
+  #
+  # The country a posting must belong to, as a code (`US`, `GB`) or a name
+  # (`United Kingdom` reaches `GB`). Empty derives it from the states the
+  # area names, so a US ZIP means US. A posting that names another country —
+  # `Toronto, Canada (Remote)`, `Remote - EMEA` — never matches, whatever its
+  # workplace. A well-known foreign city counts too (`Remote, Hamburg, Berlin,
+  # München`), unless the string also names a US state, so `Berlin, CT` stays
+  # American. A place the parser cannot put in any country still passes.
+  #
+  # It also routes the query engines. Indeed publishes a site per country, so a
+  # `GB` profile asks indeed.co.uk and a `GB` profile never asks the American
+  # site. Countries Indeed does not serve — the Dominican Republic, Laos, Mali,
+  # Russia — get LinkedIn and the remote feeds, and the report says that Indeed
+  # stayed out instead of printing an empty sweep.
+  # country: US
+  #
+  # `min_salary` is written in the profile country's currency (USD for `US`,
+  # GBP for `GB`). Sweepy ships no exchange rates, so a posting priced in
+  # another currency is never dropped for being under the floor: a stale rate
+  # would hide real jobs.
+  #
+  # keep or drop. Some boards hide the city and write "In-Office" or
+  # "Mid level" in the location field. `keep` holds those postings and reports
+  # how many there were; `drop` removes them.
+  # unknown_location: keep
+
+  # ── Sector ─────────────────────────────────────────────────────────────────
+  # A sector fills `titles` for you. Pick one code, or several, and Sweepy
+  # searches that field's common role names across every board it can read.
+  # Leave `titles` in place and Sweepy searches both.
+  #
+  # Use this when you know the field but not the job titles. A warehouse lead,
+  # a line cook, and a paralegal each get a starting title list they can edit.
+  #
+  # Coverage notes the channels Sweepy cannot read. `high` means the field
+  # posts on the boards Sweepy reaches. `low` means most hiring happens where
+  # no public listing exists, so an empty result reflects the channel, not the
+  # market.
+  #
+  #   11  Management                                high
+  #   13  Business and Financial Operations         high
+  #   15  Computer and Mathematical                 high
+  #   17  Architecture and Engineering              medium
+  #   19  Life, Physical, and Social Science        medium
+  #   21  Community and Social Service              medium
+  #   23  Legal                                     low
+  #   25  Educational Instruction and Library       medium
+  #   27  Arts, Design, Entertainment, Sports, Media high
+  #   29  Healthcare Practitioners and Technical    high
+  #   31  Healthcare Support                        high
+  #   33  Protective Service                        medium
+  #   35  Food Preparation and Serving Related      high
+  #   37  Building and Grounds Cleaning and Maintenance medium
+  #   39  Personal Care and Service                 medium
+  #   41  Sales and Related                         high
+  #   43  Office and Administrative Support         high
+  #   45  Farming, Fishing, and Forestry            low
+  #   47  Construction and Extraction               low
+  #   49  Installation, Maintenance, and Repair     medium
+  #   51  Production                                medium
+  #   53  Transportation and Material Moving        high
+  #   55  Military Specific                         low
+  #
+  # From the command line: `sweepy --profile your_copy.yaml --sector 53`, or
+  # `--sector 53,43` to stack two, or `--sector all` for the whole catalogue.
+  # sectors: ["53"]
+
+  # Each sector sends a short list of titles as queries. This caps that list so
+  # one sweep stays under a few minutes. Titles beyond the cap still count as a
+  # match, so board postings are not lost, only the website search is narrowed.
+  # max_queries: 12
+
+  # The search engines ask one query per title per location, so they get one
+  # metro and the board readers carry the rest of the area. Sweepy picks the
+  # first: `primary_location`, then `location`, then the first entry in
+  # `locations`, then `zip`. Set it when you name several cities.
+  # primary_location: "Newark, NJ"
+
+  # Optional. Caps titles x locations for the search engines, so a profile that
+  # searches several metros cannot multiply its requests. 0 disables the cap.
+  # max_query_pairs: 12
+
+  # Optional. Extra names for a title, so a posting that says "Distribution
+  # Center Manager" matches a search for "warehouse manager". Aliases widen the
+  # match set only. They do not add queries.
+  # title_aliases:
+  #   warehouse manager:
+  #     - distribution center manager
+  #     - fulfillment manager
+
+  # Optional. Titles that the widened set pulls in but you do not want. A
+  # sector ships its own excludes; add here to remove more.
+  # exclude_titles:
+  #   - account manager
+
+  # ── Shift, schedule, and credentials ──────────────────────────────────────
+  # For hourly and licensed work: a role that names a shift you cannot work is
+  # not a match at any wage. A posting that names no shift stays in the sweep,
+  # because silence is not a conflict. Both filters read the posting body, so
+  # they run after the description backfill.
+  #
+  # Shifts answer the time of day: first/day, second/afternoon/swing/evening,
+  # third/night/overnight/graveyard, rotating, on-call. Schedules answer the
+  # commitment: full-time, part-time, weekend, seasonal. A token lands on its own
+  # axis wherever you write it, so `full-time` never trips the shift filter.
+  # shifts: [first, second]
+  # schedules: [full-time]
+
+  # Credentials. `required` keeps only postings that name at least one term;
+  # leave it out unless the licence really is the job. `excluded` drops postings
+  # that demand something you do not hold.
+  # credentials_required: []
+  # credentials_excluded: ["CDL-A", "security clearance"]
+
 # ─── Resume Settings ─────────────────────────────
 resume:
   # REQUIRED. Full path to your resume in .pdf or .docx form.
@@ -100,8 +276,8 @@ platforms:
   # Optional. Extra ATS endpoints or company career domains. Uncomment to add:
   custom: []
   # custom:
-  #   - name: "SmartRecruiters"
-  #     domain: "smartrecruiters.com"
+  #   - name: "Breezy HR"
+  #     domain: "breezy.hr"
   #     enabled: true
 
 # ─── Job engines ─────────────────────────────────
@@ -110,12 +286,20 @@ platforms:
 #   jobspy    built in   LinkedIn, Indeed, Glassdoor, ZipRecruiter (+ Bayt, Naukri,
 #                        BDJobs, HelloWork). Supports proxies, User-Agent, and a
 #                        description toggle.
-#   ats       built in   Greenhouse, Ashby, Lever, Workable, and Built In NYC, read
-#                        straight from each employer's public board.
+#   ats       built in   Nine employer boards read straight from the public site:
+#                        Greenhouse, Ashby, Lever, Workable, SmartRecruiters,
+#                        Workday, Personio, Recruitee, and Rippling. It also reads
+#                        Built In NYC, Computrabajo, and 21 national boards, each
+#                        of which answers only for its own country.
+#   free_api  built in   Six public job feeds: Remotive, RemoteOK, Arbeitnow, Jobicy,
+#                        Himalayas, Working Nomads. No key, no account, no proxy.
+#                        Off by default; see the block below for why.
+#   keyed_api built in   Adzuna, Jooble, USAJobs, Findwork. Each reads a free key
+#                        from an environment variable, never from this file.
+#                        Off by default; `sweepy --check-keys` shows which are set.
 #   hirehunt  download   India-first boards plus LinkedIn and Indeed APIs.
 #   openroles download   Greenhouse, Lever, Ashby, and Workday boards you name.
 #   jobdrop   download   33 boards including Google and Wellfound.
-#   apify     download   Managed actors. Needs APIFY_TOKEN.
 #
 # Install an optional engine from the wizard (Sweepy's Toolbox > Download job engines)
 # or with `sweepy --install-engines all`.
@@ -137,7 +321,8 @@ sources:
     zip_recruiter: true
     # Newer shape. It overrides the board booleans.
     # sites: [linkedin, indeed, glassdoor, zip_recruiter]
-    # Proxies are opt-in. Sweepy reads them only from this file.
+    # Proxies are opt-in. Sweepy reads them only from this file, or from
+    # SWEEPY_PROXIES, which applies to jobspy and jobdrop alike.
     # proxies: ["user:pass@host:port"]
     # Descriptions supply the scoring text. Turn this off only when you accept
     # weaker match scores in exchange for a faster sweep.
@@ -159,10 +344,115 @@ sources:
   workable:
     enabled: true
     slugs: []           # e.g. ["soda-data-nv"]
+  smartrecruiters:
+    enabled: true
+    slugs: []           # e.g. ["SGS", "Aramark"]
+    # country: us       # optional ISO country filter before fetching bodies
+    # max_details: 40   # body fetches per employer after title matching
+  recruitee:
+    enabled: true
+    tenants: []         # e.g. ["bunq"] — the subdomain of {tenant}.recruitee.com
+  personio:
+    enabled: true
+    tenants: []         # e.g. ["westwing"] — {tenant}.jobs.personio.de
+  rippling:
+    enabled: true
+    boards: []          # e.g. ["rippling"] — ats.rippling.com/{board}/jobs
+  # Workday reads the JSON its public careers page fetches, so no key and no
+  # browser are involved. An empty `boards` list falls back to the verified seeds
+  # in data/sources/workday_boards.txt. `limit` is 20 per page on Workday's side,
+  # so `pages` trades requests for coverage and `max_details` bounds how many
+  # posting bodies arrive with the list. A board bigger than `pages` x 20 is
+  # searched by title instead of paged, which reaches a posting hundreds of rows
+  # down; `max_searches` caps the titles asked per board.
+  workday:
+    enabled: true
+    boards: []          # e.g. ["nvidia.wd5/NVIDIAExternalCareerSite"]
+    states: []          # e.g. ["New York"]; empty derives it from search.location
+    pages: 3
+    max_details: 15
+    max_boards: 40      # seed mode reads the biggest boards first, capped here
+    search: true        # false reads pages only, which misses old postings
+    max_searches: 6     # titles asked per board when it is searched
   builtinnyc:
     enabled: true
     categories: []      # e.g. ["jobs/technical-writer"]
     detail_pages: false # read each posting's full text; Built In rate-limits these
+  # Computrabajo runs one site per Latin American country (18 of them) and reads
+  # only where one exists, so a London or New York profile pays nothing. Its
+  # listing cards carry the employer, the city, and the pay; each posting page
+  # carries a schema.org JobPosting with the full body. The board prints Spanish,
+  # so the local titles a sector supplies are the words that work.
+  computrabajo:
+    enabled: true
+    queries: []         # e.g. ["ejecutivo de ventas"]; empty uses the local titles
+    max_searches: 6     # titles asked of the board per sweep
+    max_details: 16     # posting pages read per sweep, across every title
+    detail_pages: true
+  # National boards: one site per market, and each one answers only for its own
+  # country. They ship off, so an American profile pays nothing, and turning the
+  # block on is enough: the country gate picks the board that serves your search.
+  #   mcf      MyCareersFuture (SG) - open, no key, salary is mandatory by law
+  #   ba       Arbeitsagentur Jobsuche (DE) - the agency's own vacancies, in German
+  #   mjm:ng   MyJobMag (NG) - Nigeria's largest board
+  #   mjm:ke   MyJobMag (KE) - Kenya, and the only country board there
+  #   mjm:za   MyJobMag (ZA) - South Africa
+  #   cj       CareerJunction (ZA) - prints the rand range in the card
+  #   tnj      Tanitjobs (TN) - Tunisia, in French
+  #   jobtech  Arbetsformedlingen (SE) - the public search API, no key
+  #   reed     Reed (GB) - pay range, town, and poster in the card
+  #   jobbank  Job Bank Canada (CA) - the federal board
+  #   talentca Talent.com Canada (CA) - pay range in the card's icon label
+  #   elempleo Elempleo (CO) - employer and a relative posted date
+  #   empregos Empregos.com.br (BR) - employer on each card
+  #   bayt     Bayt (AE) - city, country, and pay range on the card
+  #   jbm:gh   Jobberman (GH) - twenty cards a page
+  #   jbm:ng   Jobberman (NG) - the same reader, in naira
+  #   jwk      Jobweb Kenya (KE) - town and date on each card
+  #   jobswa   Jobs WA (AU) - Western Australia's state government board
+  #   ethical  EthicalJobs (AU) - national not-for-profit board
+  #   qldjob   Queensland Government (AU) - state government board
+  #   nzgovt   New Zealand Government (NZ) - the public-sector board
+  # The log names the board your market has even while this stays off. Africa's
+  # boards carry no local titles yet, so a Tunisian profile should write its
+  # French words under `search.title_aliases`.
+  locale_boards:
+    enabled: false
+    sites: []           # e.g. ["ba"], ["mjm:ng", "cj"]; empty uses every board that serves your country
+                        # Australia: ["ethical"] is national; ["jobswa"] (WA) and ["qldjob"] (QLD) are state boards
+    queries: []         # e.g. ["Lagerlogistik"]; empty uses the local titles
+    max_searches: 6     # titles asked of each board per sweep
+    max_details: 8      # posting pages read per sweep, across every title
+    detail_pages: true
+
+  # Free public feeds. No key, no account, no proxy, and no page to parse: each
+  # endpoint returns JSON. Off by default because the published windows are
+  # small. Measured 2026-12-01: all six together returned 542 postings, none of
+  # which matched a technical-writer or warehouse-manager title. Remote
+  # engineering and design titles did match, so turn this on for those searches.
+  #
+  # One request per feed per sweep. Jobicy narrows on the search title; the other
+  # five publish a fixed recent window. A feed that stops answering logs a skip
+  # and never fails the run.
+  free_api:
+    enabled: false
+    providers: [jobicy, remoteok, working_nomads]
+    # Drop postings whose published date is older than this. 0 keeps everything.
+    max_age_days: 0
+
+  # Aggregators that issue a free key. The key lives in an environment variable,
+  # never in this file, so a profile can be shared without leaking a secret.
+  # Check which variables are set with `sweepy --check-keys`.
+  #   Adzuna    ADZUNA_APP_ID, ADZUNA_APP_KEY   https://developer.adzuna.com/
+  #   Jooble    JOOBLE_API_KEY                  https://jooble.org/api/about
+  #   USAJobs   USAJOBS_API_KEY, USAJOBS_EMAIL  https://developer.usajobs.gov/apirequest/
+  #   Findwork  FINDWORK_API_TOKEN              https://findwork.dev/developers/
+  # Turning this on without a key stops the sweep before the first request and
+  # names the variable, so a typo never looks like an empty job market.
+  keyed_api:
+    enabled: false
+    providers: [adzuna, usajobs]
+    results_per_title: 25
 
   # Optional engines. Install the library first, then uncomment a block.
   # jobdrop also conflicts with JobSpy's curl_cffi pin, so install it separately
@@ -176,8 +466,6 @@ sources:
   #   sites: [linkedin, indeed, google, glassdoor]
   #   headless: true
   #   fetch_descriptions: true
-  # apify:
-  #   actor: curious_coder/linkedin-jobs-scraper   # reads APIFY_TOKEN from the environment
 
 # ─── Engine performance ──────────────────────────
 # Results cache for an hour, so repeat runs of the same query return instantly.
@@ -200,6 +488,13 @@ orchestrator:
   circuit_breaker:
     failure_threshold: 5
     cooldown_seconds: 30
+  # Optional engines (HireHunt, openRoles, jobdrop) start beside the built-in
+  # readers instead of after them, so a sweep costs about as long as its slowest
+  # engine. Set false to run them one after the other, which reads more plainly
+  # in a log. `engine_stagger_seconds` delays the optional engines so two
+  # requests never leave at the same instant.
+  parallel_engines: true
+  engine_stagger_seconds: 3
 
 # ─── Report Settings ─────────────────────────────
 report:
@@ -207,7 +502,15 @@ report:
   style: "cards"
   cards_per_page: 6
   max_cards: 24       # 0 = unlimited
+  # A national sweep can return thousands of postings. The PDF keeps the top
+  # `max_postings` and the CSV and JSON keep every row. 0 = no ceiling.
+  max_postings: 300
   destinations: []    # extra directories to copy the PDF into
+  # One deep link per title for each channel Sweepy cannot read (Indeed,
+  # ZipRecruiter, GovernmentJobs, Snagajob, Craigslist). The links carry your
+  # titles and location, so a blocked source becomes a click instead of a zero.
+  handoff: true
+  handoff_titles: 2   # titles per channel; 0 means every title
   # MCP only. "agent" blocks a keyword-only render until every card carries a
   # judgment; "keyword" allows one. The CLI writes the PDF directly and skips it.
   # assessment: "agent"

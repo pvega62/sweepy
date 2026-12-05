@@ -1,4 +1,6 @@
+import logging
 import sys
+import time
 import types
 
 import pandas as pd
@@ -7,8 +9,15 @@ import pytest
 from engine.adapters import ADAPTERS
 from engine.adapters.base import ScraperAdapter, supported_kwargs
 from engine.adapters.hirehunt_adapter import HireHuntAdapter
+from engine.adapters.jobdrop_adapter import JobDropAdapter
 from engine.adapters.jobspy_adapter import JobSpyAdapter
 from engine.adapters.openroles_adapter import OpenRolesAdapter
+
+
+@pytest.fixture(autouse=True)
+def _no_sleep(monkeypatch):
+    """Keep the title pacing and the 429 backoff out of the test runtime."""
+    monkeypatch.setattr(time, "sleep", lambda *_args, **_kwargs: None)
 
 
 class _Dummy(ScraperAdapter):
@@ -19,7 +28,15 @@ class _Dummy(ScraperAdapter):
 
 
 def test_registry_exposes_every_engine():
-    assert list(ADAPTERS) == ["jobspy", "ats", "hirehunt", "openroles", "jobdrop", "apify"]
+    assert list(ADAPTERS) == [
+        "jobspy",
+        "ats",
+        "free_api",
+        "keyed_api",
+        "hirehunt",
+        "openroles",
+        "jobdrop",
+    ]
     assert all(isinstance(adapter, ScraperAdapter) for adapter in ADAPTERS.values())
 
 
@@ -137,3 +154,269 @@ def test_openroles_isolates_a_broken_board(monkeypatch):
         {"keywords": "writer"}, {"ats": ["lever"], "companies": ["nope"]}
     )
     assert frame.empty
+
+
+def _fake_jobspy(monkeypatch, frame, failures=()):
+    """Install a JobSpy stand-in that emits per-board errors like the real one."""
+
+    def scrape_jobs(**kwargs):
+        for board, message in failures:
+            logger = logging.getLogger(f"JobSpy:{board}")
+            # The real package disables propagation, which is why the adapter
+            # attaches its handler to the board loggers directly.
+            logger.propagate = False
+            logger.error(message)
+        return frame
+
+    _install_fake_module(monkeypatch, "jobspy", types.SimpleNamespace(scrape_jobs=scrape_jobs))
+
+
+def test_jobspy_records_a_refused_board_with_its_reason(monkeypatch):
+    frame = pd.DataFrame([{"site": "naukri", "title": "Technical Writer"}])
+    _fake_jobspy(
+        monkeypatch,
+        frame,
+        failures=[("LinkedIn", "LinkedIn response status code 429")],
+    )
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin", "naukri"]},
+        {"sites": ["linkedin", "naukri"], "fetch_descriptions": False},
+    )
+
+    issues = adapter.drain_issues()
+    assert issues == [{"target": "linkedin", "reason": "LinkedIn response status code 429"}]
+
+
+def test_jobspy_records_a_silently_empty_board(monkeypatch):
+    frame = pd.DataFrame([{"site": "naukri", "title": "Technical Writer"}])
+    _fake_jobspy(monkeypatch, frame)
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["indeed", "naukri"]},
+        {"sites": ["indeed", "naukri"], "fetch_descriptions": False},
+    )
+
+    issues = adapter.drain_issues()
+    assert [issue["target"] for issue in issues] == ["indeed"]
+    assert "no postings" in issues[0]["reason"]
+
+
+def test_jobspy_reports_nothing_when_every_board_answers(monkeypatch):
+    frame = pd.DataFrame(
+        [
+            {"site": "naukri", "title": "Writer"},
+            {"site": "linkedin", "title": "Writer"},
+        ]
+    )
+    _fake_jobspy(monkeypatch, frame)
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin", "naukri"]},
+        {"sites": ["linkedin", "naukri"], "fetch_descriptions": False},
+    )
+
+    assert adapter.drain_issues() == []
+
+
+def test_jobspy_reads_proxies_from_the_environment(monkeypatch):
+    monkeypatch.setenv("SWEEPY_JOBSPY_PROXIES", "http://a:1; http://b:2")
+    cfg = JobSpyAdapter().preflight({})
+    assert cfg["proxies"] == ["http://a:1", "http://b:2"]
+
+
+def test_jobspy_reads_proxies_from_a_file(monkeypatch, tmp_path):
+    proxy_file = tmp_path / "proxies.txt"
+    proxy_file.write_text("# provider export\nhttp://a:1\n\nhttp://b:2\n", encoding="utf-8")
+    monkeypatch.delenv("SWEEPY_JOBSPY_PROXIES", raising=False)
+    monkeypatch.setenv("SWEEPY_PROXY_FILE", str(proxy_file))
+    cfg = JobSpyAdapter().preflight({})
+    assert cfg["proxies"] == ["http://a:1", "http://b:2"]
+
+
+def test_profile_proxies_win_over_the_environment(monkeypatch):
+    monkeypatch.setenv("SWEEPY_JOBSPY_PROXIES", "http://env:1")
+    cfg = JobSpyAdapter().preflight({"proxies": ["http://profile:1"]})
+    assert cfg["proxies"] == ["http://profile:1"]
+
+
+def test_shared_proxy_variable_feeds_jobspy(monkeypatch):
+    for name in ("SWEEPY_JOBSPY_PROXIES", "SWEEPY_PROXY_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SWEEPY_PROXIES", "http://a:1, http://b:2;\nhttp://c:3\n")
+
+    cfg = JobSpyAdapter().preflight({})
+
+    assert cfg["proxies"] == ["http://a:1", "http://b:2", "http://c:3"]
+
+
+def test_jobspy_own_variable_wins_over_the_shared_one(monkeypatch):
+    monkeypatch.setenv("SWEEPY_PROXIES", "http://shared:1")
+    monkeypatch.setenv("SWEEPY_JOBSPY_PROXIES", "http://own:1")
+
+    assert JobSpyAdapter().preflight({})["proxies"] == ["http://own:1"]
+
+
+def _fake_jobdrop(monkeypatch, seen):
+    def scrape_jobs(**kwargs):
+        seen.update(kwargs)
+        return pd.DataFrame()
+
+    _install_fake_module(
+        monkeypatch, "jobdrop", types.SimpleNamespace(scrape_jobs=scrape_jobs)
+    )
+
+
+def test_jobdrop_uses_the_shared_proxy_list(monkeypatch):
+    monkeypatch.setenv("SWEEPY_PROXIES", "http://shared:1")
+    seen = {}
+    _fake_jobdrop(monkeypatch, seen)
+
+    JobDropAdapter().scrape({"keywords": "writer", "limit": 5}, {"sites": ["indeed"]})
+
+    assert seen["proxies"] == ["http://shared:1"]
+
+
+def test_jobdrop_profile_proxies_win_over_the_shared_list(monkeypatch):
+    monkeypatch.setenv("SWEEPY_PROXIES", "http://shared:1")
+    seen = {}
+    _fake_jobdrop(monkeypatch, seen)
+
+    JobDropAdapter().scrape(
+        {"keywords": "writer", "limit": 5},
+        {"sites": ["indeed"], "proxies": ["http://mine:1"]},
+    )
+
+    assert seen["proxies"] == ["http://mine:1"]
+
+
+def _scripted_jobspy(monkeypatch, responses, calls=None):
+    """Install a JobSpy stand-in that answers with each response in turn.
+
+    The last response repeats, so a test that expects one call still works.
+    """
+
+    state = {"index": 0}
+
+    def scrape_jobs(**kwargs):
+        if calls is not None:
+            calls.append(kwargs)
+        index = min(state["index"], len(responses) - 1)
+        state["index"] += 1
+        frame, failures = responses[index]
+        for board, message in failures:
+            logger = logging.getLogger(f"JobSpy:{board}")
+            logger.propagate = False
+            logger.error(message)
+        return frame
+
+    _install_fake_module(monkeypatch, "jobspy", types.SimpleNamespace(scrape_jobs=scrape_jobs))
+
+
+def test_jobspy_retries_once_after_a_rate_limit(monkeypatch):
+    recovered = pd.DataFrame(
+        [{"site": "linkedin", "title": "Writer", "job_url": "https://example.com/1"}]
+    )
+    _scripted_jobspy(
+        monkeypatch,
+        [
+            (pd.DataFrame(), [("LinkedIn", "LinkedIn response status code 429")]),
+            (recovered, []),
+        ],
+    )
+
+    adapter = JobSpyAdapter()
+    frame = adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin"]},
+        {"sites": ["linkedin"], "fetch_descriptions": False},
+    )
+
+    assert list(frame["title"]) == ["Writer"]
+    assert adapter.drain_issues() == []
+
+
+def test_jobspy_records_one_issue_when_the_retry_is_refused_too(monkeypatch):
+    refusal = ("LinkedIn", "LinkedIn response status code 429")
+    _scripted_jobspy(monkeypatch, [(pd.DataFrame(), [refusal]), (pd.DataFrame(), [refusal])])
+
+    adapter = JobSpyAdapter()
+    frame = adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin"]},
+        {"sites": ["linkedin"], "fetch_descriptions": False},
+    )
+
+    assert frame.empty
+    assert adapter.drain_issues() == [
+        {"target": "linkedin", "reason": "LinkedIn response status code 429"}
+    ]
+
+
+def test_jobspy_rate_limit_retries_zero_keeps_one_call(monkeypatch):
+    calls = []
+    _scripted_jobspy(
+        monkeypatch,
+        [(pd.DataFrame(), [("LinkedIn", "LinkedIn response status code 429")])],
+        calls,
+    )
+
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin"]},
+        {"sites": ["linkedin"], "fetch_descriptions": False, "rate_limit_retries": 0},
+    )
+
+    assert len(calls) == 1
+    assert adapter.drain_issues()[0]["target"] == "linkedin"
+
+
+def test_jobspy_merges_retry_rows_without_duplicating_a_posting(monkeypatch):
+    first = pd.DataFrame(
+        [{"site": "naukri", "title": "Writer", "job_url": "https://example.com/a"}]
+    )
+    second = pd.DataFrame(
+        [
+            {"site": "naukri", "title": "Writer", "job_url": "https://example.com/a"},
+            {"site": "linkedin", "title": "Writer", "job_url": "https://example.com/b"},
+        ]
+    )
+    _scripted_jobspy(
+        monkeypatch,
+        [
+            (first, [("LinkedIn", "LinkedIn response status code 429")]),
+            (second, []),
+        ],
+    )
+
+    adapter = JobSpyAdapter()
+    frame = adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin", "naukri"]},
+        {"sites": ["linkedin", "naukri"], "fetch_descriptions": False},
+    )
+
+    assert sorted(frame["job_url"]) == ["https://example.com/a", "https://example.com/b"]
+    assert adapter.drain_issues() == []
+
+
+def test_jobspy_does_not_retry_a_failure_that_is_not_a_rate_limit(monkeypatch):
+    calls = []
+    _scripted_jobspy(
+        monkeypatch,
+        [(pd.DataFrame(), [("Indeed", "Connection refused")])],
+        calls,
+    )
+
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["indeed"]},
+        {"sites": ["indeed"], "fetch_descriptions": False},
+    )
+
+    assert len(calls) == 1
+    assert adapter.drain_issues() == [{"target": "indeed", "reason": "Connection refused"}]
+
+
+def test_jobspy_spaces_title_queries_by_a_second(monkeypatch):
+    monkeypatch.delenv("SWEEPY_JOBSPY_DELAY", raising=False)
+
+    assert JobSpyAdapter().preflight({})["request_delay_seconds"] == 1.0
+    assert JobSpyAdapter().preflight({"request_delay_seconds": 2})["request_delay_seconds"] == 2

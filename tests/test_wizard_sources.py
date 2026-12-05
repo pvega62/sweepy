@@ -137,8 +137,14 @@ def test_ensure_engine_available_reports_failed_install(monkeypatch):
     assert config._ensure_engine_available("jobdrop") is False
 
 
-def test_openroles_skips_when_no_companies_given(monkeypatch):
-    monkeypatch.setattr(config, "_ask", _scripted([""]))
+def test_openroles_uses_the_seed_file_when_no_companies_given(monkeypatch):
+    monkeypatch.setattr(config, "_ask", _scripted(["", ["greenhouse"]]))
+    answers = config._ask_openroles({})
+    assert answers == {"ats": ["greenhouse"]}
+
+
+def test_openroles_type_none_skips(monkeypatch):
+    monkeypatch.setattr(config, "_ask", _scripted(["none"]))
     assert config._ask_openroles({}) is None
 
 
@@ -149,7 +155,7 @@ def test_openroles_parses_companies_and_asks_for_ats(monkeypatch):
 
 
 def test_ask_engines_keeps_other_engines_when_openroles_is_skipped(monkeypatch):
-    monkeypatch.setattr(config, "_ask", _scripted([["jobspy", "openroles"], ""]))
+    monkeypatch.setattr(config, "_ask", _scripted([["jobspy", "openroles"], "none"]))
     monkeypatch.setattr(config, "_ensure_engine_available", lambda name: True)
     monkeypatch.setitem(config._ENGINE_PROMPTS, "jobspy", lambda current: {"sites": ["indeed"]})
 
@@ -159,17 +165,10 @@ def test_ask_engines_keeps_other_engines_when_openroles_is_skipped(monkeypatch):
     assert "openroles" not in answers
 
 
-def test_apify_requires_token(monkeypatch):
-    monkeypatch.delenv("APIFY_TOKEN", raising=False)
-    assert config._ask_apify({}) is None
-
-
-def test_apify_reads_token_and_actor(monkeypatch):
-    monkeypatch.setenv("APIFY_TOKEN", "secret")
-    monkeypatch.setattr(config, "_ask", _scripted(["my/actor"]))
-    answers = config._ask_apify({})
-    assert answers["actor"] == "my/actor"
-    assert answers["token"] is None
+def test_no_paid_engine_prompt():
+    """Apify was removed, so the wizard must not offer a paid engine."""
+    assert "apify" not in config._ENGINE_PROMPTS
+    assert not hasattr(config, "_ask_apify")
 
 
 def test_hirehunt_reports_no_proxy_support(monkeypatch):
@@ -432,7 +431,6 @@ def _headless_args(**overrides):
         "hirehunt_sources": None,
         "jobdrop_sites": None,
         "openroles_companies": None,
-        "apify_actor": None,
         "timeout": 120,
         "cache_ttl": 60,
         "no_cache": True,
@@ -486,12 +484,23 @@ def test_headless_setup_requires_identity_fields(monkeypatch):
         swee._setup_headless(_headless_args(name=None))
 
 
-def test_headless_setup_fails_fast_on_openroles_without_companies(monkeypatch):
+def test_headless_setup_reads_the_openroles_seed_file(monkeypatch):
+    profile = _profile_from(monkeypatch, sources="jobspy,openroles")
+
+    runtime = normalize_sources(profile)
+
+    assert "openroles" in runtime["enabled"]
+    assert runtime["engines"]["openroles"]["companies"]
+
+
+def test_headless_setup_fails_fast_on_an_explicit_empty_company_list(monkeypatch):
     import swee
 
     monkeypatch.setattr(swee, "save_profile", lambda data, path: pytest.fail("must not save"))
     with pytest.raises(ValueError, match="companies"):
-        swee._setup_headless(_headless_args(sources="jobspy,openroles"))
+        swee._setup_headless(
+            _headless_args(sources="jobspy,openroles", openroles_companies="")
+        )
 
 
 def test_headless_setup_updates_existing_profile(tmp_path, monkeypatch):
@@ -694,11 +703,108 @@ def test_platform_answers_rebuilds_the_picker_selection():
     boards = config._platform_answers(normalize_sources(profile), profile["platforms"])
 
     assert boards["jobspy"] == ["indeed"]
-    assert boards["ats"] == ["greenhouse", "builtinnyc"]
+    # Any native reader with no block in `sources` defaults to on, so the
+    # picker shows it checked and lets the user untick it.
+    assert boards["ats"] == [
+        "greenhouse",
+        "ashby",
+        "workable",
+        "workday",
+        "smartrecruiters",
+        "personio",
+        "recruitee",
+        "rippling",
+        "builtinnyc",
+        "computrabajo",
+    ]
 
 def test_platform_picker_labels_fit_a_narrow_console():
-    choices = config._board_choices(set())
+    for choices in (config._board_choices(set()), config._board_choices(set(), country="AU", location="Sydney, Australia")):
+        for choice in choices:
+            assert len(choice.title) <= 60, choice.title
 
-    for choice in choices:
-        assert len(choice.title) <= 60, choice.title
+
+def test_board_selection_writes_provider_feeds():
+    # A tick on a free or keyed feed names a provider, not a board. Before this
+    # the picker accepted the tick and saved nothing.
+    sources = config._boards_to_sources(
+        {"free_api": ["remotive"], "keyed_api": ["adzuna"]}, {}
+    )
+
+    assert sources["free_api"]["providers"] == ["remotive"]
+    assert sources["keyed_api"]["providers"] == ["adzuna"]
+    assert "free_api" in sources["enabled"]
+
+
+def test_picker_shows_national_boards_for_the_profiles_country():
+    choices = config._board_choices(set(), country="GB")
+    values = {
+        choice.value
+        for choice in choices
+        if not isinstance(choice, config.questionary.Separator)
+    }
+
+    assert "locale_boards:reed" in values
+    assert "locale_boards:mcf" not in values
+    assert "ats:smartrecruiters" in values
+    assert "ats:personio" in values
+
+
+def _choice_titles(choices) -> dict:
+    return {
+        choice.value: choice.title
+        for choice in choices
+        if not isinstance(choice, config.questionary.Separator)
+    }
+
+
+def test_picker_marks_state_boards_the_search_place_will_skip():
+    # The wizard lists a state board for its whole country, so a Sydney profile
+    # sees Jobs WA. The label has to say the region gate will skip it; before
+    # this, the picker promised a read that produced only Perth postings.
+    titles = _choice_titles(config._board_choices(set(), country="AU", location="Sydney, Australia"))
+
+    assert "skipped here" in titles["locale_boards:jobswa"]
+    assert "skipped here" not in titles["locale_boards:ethical"]
+    assert "skipped here" in titles["locale_boards:qldjob"]
+
+
+def test_picker_keeps_a_state_board_for_its_own_state():
+    titles = _choice_titles(config._board_choices(set(), country="AU", location="Perth, Australia"))
+
+    assert "skipped here" not in titles["locale_boards:jobswa"]
+    assert "skipped here" in titles["locale_boards:qldjob"]
+
+
+def test_picking_a_national_board_enables_locale_boards_with_that_site():
+    sources = config._boards_to_sources(
+        {"ats": ["greenhouse"], "locale_boards": ["reed"]}, {}
+    )
+
+    assert sources["locale_boards"] == {"enabled": True, "sites": ["reed"]}
+    assert sources["smartrecruiters"]["enabled"] is False
+    assert "ats" in sources["enabled"]
+
+
+def test_ask_ats_configures_direct_readers_and_locale_boards(monkeypatch):
+    monkeypatch.setattr(
+        config, "_ask", _scripted([["greenhouse", "personio"], True, ["reed"]])
+    )
+
+    result = config._ask_ats({})
+    profile = {"sources": {"enabled": ["ats"]}}
+    config._apply_sources(profile, {"enabled": ["ats"], "ats": result})
+
+    assert profile["sources"]["personio"]["enabled"] is True
+    assert profile["sources"]["smartrecruiters"]["enabled"] is False
+    assert profile["sources"]["locale_boards"] == {"enabled": True, "sites": ["reed"]}
+    assert profile["platforms"]["greenhouse"] is True
+    assert profile["platforms"]["lever"] is False
+
+
+def test_ask_free_api_records_selected_feeds(monkeypatch):
+    monkeypatch.setattr(config, "_ask", _scripted([["remotive", "himalayas"]]))
+
+    assert config._ask_free_api({}) == {"providers": ["remotive", "himalayas"]}
+
 

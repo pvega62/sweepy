@@ -1,0 +1,29 @@
+# Auto-harvested greenhouse slugs (separate from curated seeds).
+# Lines starting with '#' are ignored.
+figma
+grafanalabs
+affirm
+efficientcomputer
+10alabs
+amperesand
+cssmerge
+doordashusa
+emergentlabsinc
+sonyinteractiveentertainmentglobal
+togetherai
+skyryse
+andurilindustries
+horizonindustrieslimited
+anthropic
+rocketlab
+vonage
+sigmacomputing
+faire
+echodynecorp
+darkwolfsolutions
+nationalpublicradioinc
+scopely
+devrev
+flexport
+coreweave
+covar

@@ -1,0 +1,106 @@
+# 51 — Production
+sector: "51"
+name: Production
+soc_group: "51-0000"
+coverage: medium
+
+titles:
+  - production worker
+  - machine operator
+  - assembler
+  - production supervisor
+  - manufacturing technician
+  - quality inspector
+  - welder
+  - cnc machinist
+
+aliases:
+  "production worker":
+    - production associate
+    - production operator
+    - manufacturing associate
+    - line worker
+    - production laborer
+  "machine operator":
+    - cnc operator
+    - press operator
+    - packaging machine operator
+    - molding machine operator
+    - machine technician
+  "assembler":
+    - assembly worker
+    - assembly technician
+    - mechanical assembler
+    - electronic assembler
+    - final assembler
+  "production supervisor":
+    - manufacturing supervisor
+    - shift supervisor
+    - production lead
+    - assembly supervisor
+    - line supervisor
+  "manufacturing technician":
+    - process technician
+    - equipment technician
+    - production technician
+    - cleanroom technician
+  "quality inspector":
+    - quality control inspector
+    - qc inspector
+    - quality technician
+    - inspection technician
+    - receiving inspector
+  "welder":
+    - mig welder
+    - tig welder
+    - fabrication welder
+    - structural welder
+    - welding technician
+  "cnc machinist":
+    - cnc programmer
+    - machinist
+    - cnc operator
+    - manual machinist
+    - tool and die maker
+
+# Local titles. A British factory advertises a "production operative" and a
+# "machine operative", and a fabricator welds.
+locales:
+  en-GB:
+    search:
+      "production worker": [production operative, factory operative]
+      "machine operator": [machine operative, press operator]
+      "assembler": [assembly operative, assembly technician]
+      "production supervisor": [shift supervisor, team leader]
+      "welder": [fabricator, welder fabricator]
+      "cnc machinist": [cnc setter operator, cnc programmer]
+      "quality inspector": [quality control inspector]
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - warehouse associate
+  - delivery driver
+  - maintenance technician
+
+credentials:
+  common:
+    - forklift certification
+    - OSHA 10
+    - AWS welding certification
+    - blueprint reading
+    - bilingual Spanish
+
+shifts:
+  - 1st shift
+  - 2nd shift
+  - 3rd shift
+  - overnight
+  - weekend
+  - rotating shift
+
+notes: >
+  Medium coverage. Manufacturers large enough to run an ATS publish through
+  SmartRecruiters, Greenhouse, and Workable; smaller shops post on
+  state workforce boards and paper. Shift language usually appears in the
+  first line of the body, not the title.

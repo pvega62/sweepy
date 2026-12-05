@@ -1,0 +1,105 @@
+# 47 — Construction and Extraction
+sector: "47"
+name: Construction and Extraction
+soc_group: "47-0000"
+coverage: low
+
+titles:
+  - construction worker
+  - carpenter
+  - electrician
+  - plumber
+  - mason
+  - roofer
+  - heavy equipment operator
+  - construction superintendent
+  - ironworker
+
+aliases:
+  "construction worker":
+    - construction laborer
+    - general laborer
+    - construction helper
+    - site worker
+  "carpenter":
+    - rough carpenter
+    - finish carpenter
+    - framing carpenter
+    - lead carpenter
+    - cabinet installer
+  "electrician":
+    - journeyman electrician
+    - master electrician
+    - apprentice electrician
+    - commercial electrician
+    - residential electrician
+  "plumber":
+    - journeyman plumber
+    - master plumber
+    - pipefitter
+    - plumbing apprentice
+  "mason":
+    - bricklayer
+    - block mason
+    - stone mason
+    - concrete finisher
+  "roofer":
+    - roofing laborer
+    - commercial roofer
+    - shingle roofer
+    - roofing foreman
+  "heavy equipment operator":
+    - excavator operator
+    - bulldozer operator
+    - crane operator
+    - backhoe operator
+  "construction superintendent":
+    - site superintendent
+    - general superintendent
+    - construction foreman
+    - field superintendent
+  "ironworker":
+    - structural ironworker
+    - reinforcing ironworker
+    - steel worker
+
+# Local titles. A British site advertises a "labourer", a "joiner", a
+# "bricklayer", and a "site manager"; "plant operator" is the digger driver.
+locales:
+  en-GB:
+    search:
+      "construction worker": [labourer, site operative, groundworker]
+      "carpenter": [joiner, bench joiner]
+      "mason": [bricklayer, stonemason]
+      "heavy equipment operator": [plant operator, digger driver, 360 operator]
+      "construction superintendent": [site manager, site foreman]
+      "ironworker": [steel erector, steel fixer]
+    match:
+      "plumber": [heating engineer]
+
+exclude_titles:
+  - software engineer
+  - civil engineer
+  - registered nurse
+  - warehouse associate
+
+credentials:
+  common:
+    - OSHA 30
+    - OSHA 10
+    - CDL
+    - union card
+    - driver's license
+    - bilingual Spanish
+
+shifts:
+  - 1st shift
+  - early morning
+  - weekend
+  - prevailing wage
+
+notes: >
+  Low coverage. Union hiring halls, walk-ins, and state workforce offices carry
+  most of this group, and none of them publish machine-readable listings.
+  Large general contractors do publish through SmartRecruiters and Workable,
+  which is the readable slice.

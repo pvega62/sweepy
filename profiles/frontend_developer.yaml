@@ -21,27 +21,41 @@ resume:
     - "Next.js"
   keywords_weight: 1.5
 
-platforms:
-  greenhouse: true
-  ashby: true
-  lever: true
-  workable: true
-  aggregators: false
-  custom: []
-
+# The bundled seed files already list employers that post front-end roles, so the
+# seed-driven readers run without an override. Empty lists fall back to the seeds;
+# name boards, orgs, or slugs to narrow the sweep to employers you care about.
 sources:
+  enabled: [jobspy, ats]
   jobspy:
-    linkedin: true
-    indeed: true
-    glassdoor: true
-    zip_recruiter: true
+    sites: [linkedin, indeed, glassdoor, zip_recruiter]
+  greenhouse:
+    boards: []
   ashby:
     orgs: []
+  lever:
+    companies: []
   workable:
     slugs: []
+  smartrecruiters:
+    slugs: []
+  workday:
+    boards: []
+  personio:
+    enabled: false
+  recruitee:
+    enabled: false
+  rippling:
+    enabled: false
+  computrabajo:
+    enabled: false
+  locale_boards:
+    enabled: false
   builtinnyc:
     enabled: false
     categories: []
+
+# The resume path above is a placeholder. Until you point it at a real PDF, scoring
+# runs on resume.must_have_skills alone.
 
 # Optional 3.0 engines: run `sweepy --install-engines all`, then uncomment a block.
 #   openroles:

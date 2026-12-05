@@ -1,0 +1,97 @@
+# 39 — Personal Care and Service
+sector: "39"
+name: Personal Care and Service
+soc_group: "39-0000"
+coverage: medium
+
+titles:
+  - hairstylist
+  - barber
+  - esthetician
+  - nail technician
+  - childcare worker
+  - nanny
+  - personal trainer
+  - fitness instructor
+  - dog groomer
+
+aliases:
+  "hairstylist":
+    - hair stylist
+    - cosmetologist
+    - hair dresser
+    - hair stylist
+    - salon stylist
+  "barber":
+    - master barber
+    - barber stylist
+    - shop barber
+  "esthetician":
+    - licensed esthetician
+    - skin care specialist
+    - facialist
+    - medical esthetician
+  "nail technician":
+    - nail tech
+    - manicurist
+    - pedicurist
+  "childcare worker":
+    - childcare assistant
+    - daycare worker
+    - child care provider
+    - early childhood assistant
+    - after school counselor
+  "nanny":
+    - private nanny
+    - family nanny
+    - live-in nanny
+    - mother's helper
+  "personal trainer":
+    - certified personal trainer
+    - fitness trainer
+    - strength coach
+    - group fitness trainer
+  "fitness instructor":
+    - group fitness instructor
+    - yoga instructor
+    - spin instructor
+    - fitness coach
+  "dog groomer":
+    - pet groomer
+    - grooming assistant
+    - dog bather
+
+# Local titles. Britain says "hairdresser" and "beauty therapist", and a nursery
+# hires a "nursery assistant" rather than a childcare worker.
+locales:
+  en-GB:
+    search:
+      "hairstylist": [hairdresser, senior stylist]
+      "esthetician": [beauty therapist]
+      "childcare worker": [nursery assistant, childcare practitioner, early years assistant]
+      "fitness instructor": [fitness coach, group exercise instructor]
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - home health aide
+  - certified nursing assistant
+
+credentials:
+  common:
+    - state cosmetology license
+    - CPR
+    - NASM certification
+    - ACE certification
+    - background check
+
+shifts:
+  - morning
+  - evening
+  - weekend
+  - part-time
+
+notes: >
+  Salons and gyms hire continuously and publish unevenly: chains use Workable,
+  independent shops often post only on social media. Childcare agencies publish
+  more reliably than individual families.

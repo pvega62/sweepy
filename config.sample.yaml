@@ -18,6 +18,61 @@ search:
   include_hybrid: true   # Set to false to exclude hybrid positions
   min_salary: 65000
   salary_from_description: true   # Read pay from the posting text when a board omits structured pay
+  # A posting that arrives with no body scores on its title alone. Backfill fetches
+  # the text for the highest-ranked roles that lack one, then scores again.
+  backfill: true
+  backfill_limit: 40   # posting pages the backfill budget allows; 0 turns it off
+
+  # ─── Place, country, and distance ─────────────────
+  # `country` takes a code ("GB") or a name ("United Kingdom"). It routes the
+  # Indeed site, drops a posting that names another country, keeps your country's
+  # seed lines, and selects the local job titles. Leave it out and Sweepy derives
+  # the country from `location`.
+  # country: "GB"
+  # Several places to keep. Only `primary_location` goes to the query engines,
+  # because one request per title per city adds up quickly.
+  # locations: ["London", "Reading"]
+  # primary_location: "London"
+  # A radius in kilometres works outside the United States, where a ZIP means
+  # nothing. The default unit is miles for a US profile and kilometres for every
+  # other country.
+  # radius_km: 40
+  # radius_unit: "km"
+  # A ZIP with a radius expands to every city inside the circle. The American
+  # tables build with `python tools/fetch_geo_data.py --all`.
+  # zip: "11101"
+  # radius_miles: 25
+  # nationwide: false       # ignore the area filter and keep every posting
+  # include_remote: true    # remote work, not another continent: a posting that
+  #                         # names a different country never matches
+  # unknown_location: "keep"   # or "drop": postings whose place Sweepy cannot read
+
+  # ─── Titles, sectors, and local words ─────────────
+  # A sector fills the title list for a field: "53" is transportation and material
+  # moving, "29" is healthcare, and "all" selects the 23-file catalogue.
+  # sectors: ["53"]
+  # A local title costs its own request, so it gets its own allowance. 0 removes it.
+  # max_locale_queries: 4
+  # Override the country's title language. The codes the sector files carry are
+  # en-GB, en-CA, es, fr, de, pt, sv, and nl; a code with no block keeps the
+  # English canonicals, which is how a Madrid profile searches in English.
+  # locale: "en-GB"
+  # Widen recognition without adding a query, then drop what the widened set pulls in.
+  # title_aliases:
+  #   "Paralegal": ["legal assistant"]
+  # exclude_titles: ["case manager"]
+
+  # ─── Shift, schedule, and credential filters ──────
+  # Each token answers its own axis, so `full-time` never trips a shift filter.
+  # The tokens are English words; leave these empty outside an English market.
+  # shifts: ["first", "second"]
+  # schedules: ["full-time"]
+  # credentials_required: ["forklift"]
+  # credentials_excluded: ["CDL-A"]
+
+  # ─── Request budget ───────────────────────────────
+  # max_queries: 12        # titles sent per location
+  # max_query_pairs: 12    # titles x locations; 0 removes the cap
 
 resume:
   path: "C:/path/to/resume.pdf"
@@ -62,26 +117,39 @@ portfolio:
       url: "https://example.com/ux-writing"
   pieces_per_card: 3
 
+# Each boolean gates one ATS reader beside that reader's own
+# `sources.<reader>.enabled`, and both must be true, so `enabled: false` in either
+# place turns the reader off. They remain for profiles written before `sources`
+# grew its seeds, and new profiles should write `sources` instead.
 platforms:
   greenhouse: true
   ashby: true
   lever: true
   workable: true
+  smartrecruiters: true
+  workday: true
+  personio: true
+  recruitee: true
+  rippling: true
   aggregators: false   # Free feeds like Remotive, Adzuna
-  # Add custom platforms or ATS domains:
+  # Add a board that Sweepy has no reader for:
   custom:
-    - name: "SmartRecruiters"
-      domain: "smartrecruiters.com"
+    - name: "Dice"
+      domain: "dice.com"
       enabled: true
     - name: "Breezy HR"
       domain: "breezy.hr"
       enabled: true
 
-# Deterministic (no-key) sources. Empty boards/orgs/slugs/categories fall back to the
-# curated seed lists in data/sources/. Each source also honors its platforms.<x> flag.
+# Deterministic (no-key) sources. An empty boards/orgs/slugs/tenants list falls
+# back to the curated seed lists in data/sources/, where each line keeps the
+# posting count that proved it and the country the employer hires in. A profile
+# reads the lines tagged for its own country plus the `ALL` lines, so a Sydney
+# sweep never asks a Berlin board. An untagged line reads as American for Workday,
+# and as open to every profile for the other eight readers.
 sources:
   # Optional. When omitted, Sweepy enables JobSpy plus the native ATS readers.
-  # Optional engines (`hirehunt`, `openroles`, `jobdrop`, `apify`) need their library
+  # Optional engines (`hirehunt`, `openroles`, `jobdrop`) need their library
   # installed first. `sweepy --install-engines all` installs the compatible engines.
   # Install jobdrop separately with
   # `sweepy --install-engines jobdrop --allow-engine-conflicts`, or pick
@@ -92,9 +160,9 @@ sources:
     indeed: true
     glassdoor: true
     zip_recruiter: true
-    # Newer shape; takes precedence over the board booleans above.
+    # Newer shape. It overrides the board booleans above.
     # sites: [linkedin, indeed, glassdoor, zip_recruiter]
-    # Proxies are opt-in and stay local to your machine.
+    # Proxies are opt-in, and Sweepy reads them from this file only.
     # proxies: ["user:pass@host:port"]
     # Restore the built-in Chrome User-Agent by leaving this out.
     # user_agent: null
@@ -118,10 +186,108 @@ sources:
   workable:
     enabled: true
     slugs: []           # e.g. ["soda-data-nv", "reversinglabs"]
+  smartrecruiters:
+    enabled: true
+    slugs: []           # e.g. ["SGS", "Aramark"]
+    # country: us      # optional ISO filter before the reader fetches bodies
+    # max_details: 40  # body fetches per employer after title matching
+  # Personio, Recruitee, and Rippling seed European and software employers, so a
+  # US profile pays a request for a board that hires elsewhere. Each one reads only
+  # the countries its seed lines name.
+  recruitee:
+    enabled: true
+    tenants: []         # e.g. ["bunq"], the subdomain of {tenant}.recruitee.com
+  personio:
+    enabled: true
+    tenants: []         # e.g. ["westwing"], which reads {tenant}.jobs.personio.de
+  rippling:
+    enabled: true
+    boards: []          # e.g. ["rippling"], ats.rippling.com/{board}/jobs
+  # Workday reads the JSON its public careers page fetches, so no key and no
+  # browser are involved. Workday offers no directory of its boards, so
+  # `data/sources/workday_candidates.txt` holds the employer universe and
+  # `python tools/probe_workday_seeds.py --merge` writes the boards that answered.
+  # An empty `boards` list falls back to the verified seeds in
+  # data/sources/workday_boards.txt, biggest board first. Workday answers twenty
+  # postings a page, so `pages` trades requests for coverage, `max_details` bounds
+  # how many posting bodies arrive with the list, and a board larger than
+  # `pages` x 20 is searched by title instead of paged, which reaches a posting
+  # hundreds of rows down.
+  workday:
+    enabled: true
+    boards: []          # e.g. ["nvidia.wd5/NVIDIAExternalCareerSite"]
+    states: []          # e.g. ["New York"]. Empty derives it from search.location
+    pages: 3
+    max_details: 15
+    max_boards: 40      # seed mode reads the biggest boards first, capped here
+    search: true        # false reads pages only, which misses old postings
+    max_searches: 6     # titles asked per board when the reader searches it
   builtinnyc:
     enabled: true
     categories: []      # e.g. ["jobs/technical-writer"]
     detail_pages: false # read each posting's full text (Built In rate-limits these pages)
+  # Computrabajo runs one site per Latin American country and reads only where one
+  # exists, so a London or New York profile makes no request. Each card lists the
+  # employer, the city, and the pay. Each posting page publishes a schema.org
+  # JobPosting with the full body. The board prints Spanish, so a sector's local
+  # titles are the words that work.
+  computrabajo:
+    enabled: true
+    queries: []         # e.g. ["ejecutivo de ventas"]; empty uses the local titles
+    max_searches: 6     # titles asked of the board per sweep
+    max_details: 16     # posting pages read per sweep, across every title
+    detail_pages: true
+  # National boards: one site per market, and each answers only for its own
+  # country. They start off, so an American profile makes no request, and turning
+  # the block on is enough, because the country gate picks the board that serves
+  # your search. `sites` narrows to the ones you name.
+  #   mcf      MyCareersFuture (SG)     ba       Arbeitsagentur Jobsuche (DE)
+  #   mjm:ng   MyJobMag (NG)            mjm:ke   MyJobMag (KE)
+  #   mjm:za   MyJobMag (ZA)            cj       CareerJunction (ZA)
+  #   tnj      Tanitjobs (TN)           jobtech  Arbetsformedlingen (SE)
+  #   reed     Reed (GB)                jobbank  Job Bank Canada (CA)
+  #   talentca Talent.com Canada (CA)   elempleo Elempleo (CO)
+  #   empregos Empregos.com.br (BR)     bayt     Bayt (AE)
+  #   jbm:gh   Jobberman (GH)           jbm:ng   Jobberman (NG)
+  #   jwk      Jobweb Kenya (KE)        jobswa   Jobs WA (AU, state board)
+  #   qldjob   Queensland Government (AU, state board)
+  #   ethical  EthicalJobs (AU, national not-for-profit board)
+  #   nzgovt   New Zealand Government (NZ)
+  # The log names the board your market has even while this stays off.
+  locale_boards:
+    enabled: false
+    sites: []           # e.g. ["ba"], ["mjm:ng", "cj"]; empty uses every board for your country
+    queries: []         # e.g. ["Lagerlogistik"]; empty uses the local titles
+    max_searches: 6     # titles asked of each board per sweep
+    max_details: 8      # posting pages read per sweep, across every title
+    detail_pages: true
+
+  # Free public feeds. No key, no account, and no page to parse: each endpoint
+  # returns JSON. Off by default because the published windows are small.
+  # Providers: arbeitnow, himalayas, jobicy, remoteok, remotive, working_nomads.
+  # One request per feed per sweep, and a feed that stops answering logs a skip
+  # instead of failing the run.
+  free_api:
+    enabled: false
+    providers: [jobicy, remoteok, working_nomads]
+    # Drop postings older than this. 0 keeps everything.
+    max_age_days: 0
+
+  # Aggregators that issue a free key. The key sits in an environment variable,
+  # never in this file, so a shared profile holds no secret. A provider you turn
+  # on without its key stops the sweep before the first request and names the
+  # variable. `sweepy --check-keys` prints which ones are set, and
+  # `sweepy --check-keys --live` asks each service for three real rows.
+  #   Adzuna    ADZUNA_APP_ID, ADZUNA_APP_KEY   https://developer.adzuna.com/
+  #   Jooble    JOOBLE_API_KEY                  https://jooble.org/api/about
+  #   USAJobs   USAJOBS_API_KEY, USAJOBS_EMAIL  https://developer.usajobs.gov/apirequest/
+  #   Findwork  FINDWORK_API_TOKEN              https://findwork.dev/developers/
+  # Adzuna asks the index for your own country, and USAJobs is the only route
+  # Sweepy has to federal hiring.
+  keyed_api:
+    enabled: false
+    providers: [adzuna, usajobs]
+    results_per_title: 25
 
   # Optional engines. Uncomment a block after installing its library.
   # hirehunt:
@@ -133,8 +299,6 @@ sources:
   #   sites: [linkedin, indeed, google, glassdoor]
   #   headless: true
   #   fetch_descriptions: true
-  # apify:
-  #   actor: curious_coder/linkedin-jobs-scraper   # reads APIFY_TOKEN from the environment
 
 cache:
   enabled: true
@@ -156,13 +320,24 @@ orchestrator:
   circuit_breaker:
     failure_threshold: 5
     cooldown_seconds: 30
+  # Optional engines start beside the built-in readers instead of after them, and
+  # the stagger keeps two requests from leaving for the same host at once.
+  parallel_engines: true
+  engine_stagger_seconds: 3
 
 report:
+  # "cards" (default) renders the curated card layout, and "legacy" keeps the old one.
   style: "cards"
-  # Use up to six cards per page; long cards reduce the count to keep the layout clear.        # "cards" (default) | "legacy"
-  cards_per_page: 6
+  cards_per_page: 6     # up to six a page; a long card lowers the count to keep the layout clear
   max_cards: 24         # 0 = unlimited
+  max_postings: 300     # the PDF keeps the top rows; the CSV and JSON keep every row. 0 = no ceiling
   destinations: []      # extra directories to copy the PDF into
+
+  # One deep link per title for each channel Sweepy cannot read (Indeed,
+  # ZipRecruiter, GovernmentJobs, Snagajob, Craigslist), so a blocked source
+  # becomes a click instead of a zero.
+  handoff: true
+  handoff_titles: 2     # titles per channel; 0 means every title
 
   # How MCP reports handle unassessed cards. `agent` (default) makes render_report
   # refuse a keyword-only report and name the role ids that still need a judgment.

@@ -16,6 +16,10 @@
       }
     ]
   },
+  "url_locale": {
+    "pattern": "https?://pvega62[.]github[.]io/software/(?:[a-z]{2}/)?(docs/[^ )]*)",
+    "format": "https://pvega62.github.io/software/{locale}/{path}"
+  },
   "locales": {
     "zh": {
       "register": {

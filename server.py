@@ -18,6 +18,7 @@ Sandbox: `create_profile` and `export_report` write only inside `_WORKSPACE` (se
 
 import asyncio
 import contextlib
+import copy
 import glob
 import json
 import logging
@@ -52,26 +53,56 @@ log = logging.getLogger("sweepy.server")
 # Import engine modules under a stdout redirect so any stray print() at import time
 # cannot corrupt the JSON-RPC stream before mcp.run() starts.
 with contextlib.redirect_stdout(sys.stderr):
-    from engine.config import is_valid_color, load_config, save_profile
+    from engine.adapters.keyed_api_adapter import PROVIDERS as KEYED_PROVIDERS
+    from engine.adapters.openroles_adapter import _targets as openroles_targets
+    from engine.config import (
+        boards_to_sources,
+        interview_questions,
+        is_valid_color,
+        load_config,
+        normalize_boards,
+        normalize_custom_platforms,
+        profile_from_interview,
+        save_profile,
+    )
+    from engine.countries import ADZUNA_ROUTES, has_adzuna_route
     from engine.documents import convert_to_pdf
     from engine.docx import convert_docx_to_pdf
     from engine.engine_defaults import DEFAULT_HISTORY
-    from engine.engines import ENGINE_CATALOG, engine_status
+    from engine.engines import BOARD_CATALOG, ENGINE_CATALOG, engine_capabilities, engine_status
     from engine.exporter import export_to_csv, export_to_json, export_to_png
     from engine.history import SweepHistory, history_scope
-    from engine.logging import enable_debug_logging
+    from engine.locations import country_for_search
+    from engine.logging import enable_debug_logging, log_hint_for_user, prune_logs
     from engine.pdf_builder import build_pdf
     from engine.portfolio import normalize_portfolio, portfolio_summary
-    from engine.report import build_report
+    from engine.report import build_report, report_limit
     from engine.scorer import read_document_text
     from engine.session import SweepSession, stable_id
+    from engine.sources import (
+        LOCALE_SITES,
+        load_openroles_companies,
+        locale_place_state,
+        locale_serves_place,
+        locale_sites_for,
+        seed_catalog,
+        site_timeout,
+    )
     from engine.sweep_config import default_engine_config, normalize_sources, validate_sources
-    from engine.timefmt import normalize_stamp
+    from engine.timefmt import normalize_stamp, resolve_timezone
     from engine.tracking import load_previous, tracking_enabled
     from swee import result_stem, run_sweep_pipeline
 
 _SERVER_INSTRUCTIONS = (
     "Sweepy matches job postings against a candidate's resume and portfolio. "
+    "For a guided setup, call profile_interview_questions, ask the user each question "
+    "in order, then pass the answers to create_profile_from_interview. "
+    "Before you choose engines, call engine_catalog. It reports every engine, board, "
+    "locale board for the profile's country, and native seed count, and it does not "
+    "pick for you. Judge from that evidence: whether a locale board serves the "
+    "profile's country and state, whether an engine is installed or keyed, and which "
+    "boards are worth the requests. Apply your judgment with configure_engines, or "
+    "pass engines, boards, and locale_sites to create_profile. "
     "Before create_profile, ask the candidate for a portfolio: an online URL, a local PDF, "
     "DOCX, Markdown, text, or HTML file, or none. Pass what they give you as `portfolios`, "
     "one entry per resume track when the candidate targets more than one role family, and "
@@ -102,6 +133,11 @@ _WORKSPACE = os.path.realpath(
 
 _EXPECTED = (FileNotFoundError, ValueError, IsADirectoryError, PermissionError)
 
+
+def _note_rejection(exc: Exception) -> None:
+    """A request the tool refused and already returned to the caller as status=error."""
+    log.info("Request refused: %s", exc)
+
 # The hybrid stateful session: populated by run_sweep, extended by import_jobs, and
 # overridden by submit_judgments. Persisted to report_session.json in the output dir.
 _session = SweepSession()
@@ -111,6 +147,10 @@ _session_dir: Optional[str] = None
 _session_stem: Optional[str] = None
 # The agent's strategy text, kept with the session so a re-render does not drop it.
 _session_playbook: str = ""
+# Sources that returned nothing during the sweep, so the report can name them.
+_session_skipped: list = []
+# The sweep's closing block, kept so get_jobs can explain a thin result later.
+_session_notes: list = []
 # Remembers the history bucket of the last sweep so clear_history() needs no arguments.
 _last_history: dict = {"scope": None, "config": {}}
 
@@ -118,13 +158,22 @@ _SESSION_FILENAME = "report_session.json"
 
 
 def _default_mcp_sources_config() -> tuple[dict, dict]:
-    enabled = [name for name, info in ENGINE_CATALOG.items() if info.core]
+    enabled = []
     not_enabled = {}
     for name, info in ENGINE_CATALOG.items():
-        if info.core:
+        if name == "openroles":
+            # The curated list costs one request per board, so a sweep built
+            # without a choice leaves OpenRoles off until a profile asks for it.
+            not_enabled[name] = "off by default; enable it to read the curated board list"
             continue
-        if name == "apify":
-            not_enabled[name] = "Requires explicit opt-in because the service may incur charges."
+        if info.core:
+            # A core engine that cannot run on its defaults, such as free_api
+            # with no feeds named, stays off instead of failing the first sweep.
+            errors = validate_sources({name: default_engine_config(name)})
+            if errors:
+                not_enabled[name] = "; ".join(errors)
+                continue
+            enabled.append(name)
             continue
         status = engine_status(name)
         if not status["installed"]:
@@ -202,6 +251,28 @@ def _profile_tracking_setting(profile_stem: Optional[str]) -> bool:
                 return False
             return tracking_enabled(profile.get("export") or {})
     return False
+
+
+def _profile_for_export(profile_stem: Optional[str], fallback_name: str) -> dict:
+    """Load the profile behind a sweep so an export renders the same report.
+
+    ``export_report`` used to pass ``{"name": candidate_name}``, which dropped the
+    titles, resume tracks, portfolio routing, and the report cap. The PDF then
+    printed 24 cards under the masthead "Job Openings" while the CSV beside it held
+    400 rows for a technical-writing search.
+    """
+    fallback = {"name": fallback_name}
+    if not profile_stem:
+        return fallback
+    for suffix in (".yaml", ".yml"):
+        path = os.path.join(_WORKSPACE, "profiles", f"{profile_stem}{suffix}")
+        if os.path.exists(path):
+            try:
+                with _quiet_stdout():
+                    return load_config(path)
+            except (OSError, ValueError):
+                return fallback
+    return fallback
 
 
 def _validate_runtime_config(
@@ -383,6 +454,378 @@ def _normalize_portfolio_block(
     return normalize_portfolio(raw, track_names)
 
 
+_EXPORT_FORMATS = ("pdf", "csv", "json")
+
+
+def _normalize_export_formats(formats) -> List[str]:
+    """Validate export formats, keeping the caller's order and dropping repeats."""
+    if isinstance(formats, str):
+        formats = [part.strip() for part in formats.split(",") if part.strip()]
+    if not isinstance(formats, (list, tuple)):
+        raise ValueError("export_formats must be a list of 'pdf', 'csv', and 'json'")
+    chosen: List[str] = []
+    for item in formats:
+        name = str(item).strip().lower()
+        if name not in _EXPORT_FORMATS:
+            raise ValueError(f"export_formats has an unsupported value: {item!r}")
+        if name not in chosen:
+            chosen.append(name)
+    if not chosen:
+        raise ValueError("export_formats must name at least one of: pdf, csv, json")
+    return chosen
+
+
+def _normalize_report_config(report_config: Optional[dict]) -> dict:
+    """Validate the report settings the wizard's scaling screen writes."""
+    if report_config is None:
+        return {}
+    if not isinstance(report_config, dict):
+        raise ValueError("report_config must be an object")
+    unknown = set(report_config) - {"style", "cards_per_page", "max_cards"}
+    if unknown:
+        raise ValueError(
+            "Unsupported report_config field(s): " + ", ".join(sorted(unknown))
+        )
+    normalized: dict = {}
+    style = report_config.get("style")
+    if style is not None:
+        name = str(style).strip().lower()
+        if name not in ("cards", "legacy"):
+            raise ValueError("report_config.style must be 'cards' or 'legacy'")
+        normalized["style"] = name
+    for key, minimum in (("cards_per_page", 1), ("max_cards", 0)):
+        value = report_config.get(key)
+        if value is None:
+            continue
+        if type(value) is not int or value < minimum:
+            raise ValueError(
+                f"report_config.{key} must be an integer of {minimum} or higher"
+            )
+        normalized[key] = value
+    return normalized
+
+
+def _engines_not_enabled(runtime: dict, profile: Optional[dict] = None) -> dict:
+    """Name each engine the profile leaves off and why, as create_profile does."""
+    named = set((profile or {}).get("sources") or {})
+    notes = {}
+    for name in ENGINE_CATALOG:
+        if name in runtime["enabled"]:
+            continue
+        status = engine_status(name)
+        if not status["installed"]:
+            notes[name] = status["detail"]
+            continue
+        if name in named:
+            errors = validate_sources({name: runtime["engines"].get(name) or {}})
+            if errors:
+                notes[name] = "; ".join(errors)
+                continue
+        notes[name] = "not selected in sources.enabled"
+    return notes
+
+
+# --- Engine judgment -------------------------------------------------------
+# The MCP hands the agent the facts about every engine and board, then applies
+# the agent's choice. Nothing here decides which engine a profile needs: the
+# catalog reports coverage, install state, keys, and seed counts, and the agent
+# reasons from that evidence.
+
+
+def _profile_place(profile_data: Optional[dict]) -> tuple:
+    """The location, ISO country, and subdivision a profile targets."""
+    search = (profile_data or {}).get("search") or {}
+    location = str(search.get("location") or "")
+    country = country_for_search(location, search.get("country"))
+    return location, country, locale_place_state(location, country)
+
+
+def _normalize_engine_names(engines) -> Optional[List[str]]:
+    if engines is None:
+        return None
+    if isinstance(engines, str):
+        engines = [part for part in engines.split(",") if part.strip()]
+    if not isinstance(engines, (list, tuple)):
+        raise ValueError("engines must be a list of engine ids")
+    names: List[str] = []
+    for value in engines:
+        key = str(value or "").strip().lower()
+        if not key:
+            continue
+        if key not in ENGINE_CATALOG:
+            raise ValueError(
+                f"Unknown job engine: {value}. Known engines: "
+                + ", ".join(ENGINE_CATALOG)
+            )
+        if key not in names:
+            names.append(key)
+    if not names:
+        raise ValueError("engines must name at least one engine")
+    return names
+
+
+def _normalize_locale_sites(sites) -> List[str]:
+    if isinstance(sites, str):
+        sites = [part for part in sites.split(",") if part.strip()]
+    if not isinstance(sites, (list, tuple)):
+        raise ValueError("locale_sites must be a list of locale board ids")
+    chosen: List[str] = []
+    for value in sites:
+        key = str(value or "").strip().lower()
+        if not key:
+            continue
+        if key not in LOCALE_SITES:
+            raise ValueError(
+                f"Unknown locale board: {value}. Known boards: "
+                + ", ".join(LOCALE_SITES)
+            )
+        if key not in chosen:
+            chosen.append(key)
+    if not chosen:
+        raise ValueError("locale_sites must name at least one board")
+    return chosen
+
+
+def _boards_in_use(profile_data: dict, runtime: dict) -> dict:
+    """The board ids each enabled engine would search, as discovery reads them."""
+    platforms = profile_data.get("platforms") or {}
+    used: dict = {}
+    if "jobspy" in runtime["enabled"]:
+        used["jobspy"] = list(runtime["engines"]["jobspy"].get("sites") or [])
+    if "ats" in runtime["enabled"]:
+        ats = [
+            key
+            for key in ("greenhouse", "ashby", "lever", "workable", "workday")
+            if platforms.get(key, True)
+        ]
+        sources = runtime["engines"]["ats"].get("sources") or {}
+        for key in ("builtinnyc", "computrabajo"):
+            if (sources.get(key) or {}).get("enabled", True):
+                ats.append(key)
+        if (sources.get("locale_boards") or {}).get("enabled", False):
+            ats.append("locale_boards")
+        used["ats"] = ats
+    for name, field in (
+        ("free_api", "providers"),
+        ("keyed_api", "providers"),
+        ("hirehunt", "sources"),
+        ("jobdrop", "sites"),
+    ):
+        if name in runtime["enabled"]:
+            values = list(runtime["engines"][name].get(field) or [])
+            if values:
+                used[name] = values
+    if "openroles" in runtime["enabled"]:
+        block = runtime["engines"]["openroles"]
+        # OpenRoles reads one board per ``ats:token``, so the qualified targets
+        # are the boards the sweep actually requests.
+        used["openroles"] = list(
+            openroles_targets(block.get("companies") or [], block.get("ats") or [])
+        )
+    return used
+
+
+def _locale_board_state(profile_data: dict, country: str, location: str) -> dict:
+    block = (profile_data.get("sources") or {}).get("locale_boards") or {}
+    selected = [
+        str(site).strip().lower()
+        for site in block.get("sites") or []
+        if str(site).strip()
+    ]
+    served = list(locale_sites_for(country)) if country else []
+    return {
+        "enabled": bool(block.get("enabled", False)),
+        "sites": selected,
+        "max_searches": block.get("max_searches", 6),
+        "serves_country": served,
+        "serves_place": [
+            site for site in served if locale_serves_place(site, country, location)
+        ],
+    }
+
+
+def _merge_sources(base: Optional[dict], incoming: Optional[dict]) -> dict:
+    merged = copy.deepcopy(base or {})
+    for key, value in (incoming or {}).items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = {**merged[key], **copy.deepcopy(value)}
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
+def _apply_engine_plan(
+    profile_data: dict,
+    *,
+    engines=None,
+    boards=None,
+    locale_sites=None,
+) -> dict:
+    """Write an agent's engine choice into a profile and validate the result."""
+    sources = copy.deepcopy(profile_data.get("sources") or {})
+    profile_data["sources"] = sources
+
+    selection = normalize_boards(boards, "boards") if boards else None
+    if selection:
+        sources = boards_to_sources(selection, sources)
+        profile_data["sources"] = sources
+        platforms = profile_data.setdefault("platforms", {})
+        ats_boards = list(selection.get("ats") or [])
+        for key in ("greenhouse", "ashby", "lever", "workable"):
+            platforms[key] = key in ats_boards
+
+    chosen = _normalize_engine_names(engines)
+    if chosen is not None:
+        for name in chosen:
+            block = sources.get(name)
+            if isinstance(block, dict) and block.get("enabled") is False:
+                block.pop("enabled", None)
+        sources["enabled"] = chosen
+
+    if locale_sites is not None:
+        sites = _normalize_locale_sites(locale_sites)
+        location, country, _state = _profile_place(profile_data)
+        if not country:
+            raise ValueError(
+                "locale_sites needs a resolved country. Set search.country, or a "
+                f"location the tables recognize; this profile names {location!r}."
+            )
+        outside = [site for site in sites if site not in locale_sites_for(country)]
+        if outside:
+            raise ValueError(
+                f"{', '.join(outside)} serve(s) no part of {country}. Boards for "
+                f"{country}: {', '.join(locale_sites_for(country)) or 'none'}."
+            )
+        block = dict(sources.get("locale_boards") or {})
+        block["enabled"] = True
+        block["sites"] = sites
+        sources["locale_boards"] = block
+        if "enabled" in sources and "ats" not in sources["enabled"]:
+            sources["enabled"] = [*sources["enabled"], "ats"]
+
+    runtime = normalize_sources(profile_data)
+    errors = validate_sources(
+        {engine: runtime["engines"][engine] for engine in runtime["enabled"]}
+    )
+    if errors:
+        raise ValueError("Invalid engine configuration: " + "; ".join(errors))
+    return runtime
+
+
+def _engine_plan_payload(profile_data: dict, runtime: dict) -> dict:
+    location, country, state = _profile_place(profile_data)
+    return {
+        "country": country,
+        "state": state,
+        "enabled_engines": runtime["enabled"],
+        "boards_in_use": _boards_in_use(profile_data, runtime),
+        "locale_boards": _locale_board_state(profile_data, country, location),
+        "engines_not_enabled": _engines_not_enabled(runtime, profile_data),
+        "sources": copy.deepcopy(profile_data.get("sources") or {}),
+    }
+
+
+def _keyed_provider_countries(provider: str) -> List[str]:
+    if provider == "adzuna":
+        return sorted(code.upper() for code in ADZUNA_ROUTES)
+    if provider == "usajobs":
+        return ["US"]
+    return ["ALL"]
+
+
+def _board_rows(engine: str, country: str = "") -> List[dict]:
+    rows: List[dict] = []
+    code = str(country or "").strip().upper()
+    for key, label in (BOARD_CATALOG.get(engine) or {}).items():
+        row = {"id": key, "label": label}
+        if engine == "keyed_api":
+            spec = KEYED_PROVIDERS.get(key) or {}
+            missing = [
+                name
+                for name in spec.get("keys") or ()
+                if not os.environ.get(name, "").strip()
+            ]
+            supported = _keyed_provider_countries(key)
+            row["ready"] = not missing
+            row["missing_keys"] = missing
+            row["countries"] = supported
+            if key == "adzuna":
+                row["serves_country"] = bool(code) and has_adzuna_route(code)
+            elif key == "usajobs":
+                row["serves_country"] = code == "US"
+            else:
+                row["serves_country"] = bool(code)
+        rows.append(row)
+    return rows
+
+
+def _engine_preview(name: str, country: str = "") -> dict:
+    """The config a sweep would run for one engine, with its seed list filled.
+
+    OpenRoles reads the curated boards when a profile names none, so validating
+    the bare default would report "companies required" for an engine that runs.
+    """
+    if name == "openroles":
+        return {
+            **default_engine_config("openroles"),
+            "companies": load_openroles_companies(country),
+        }
+    return default_engine_config(name)
+
+
+def _engine_catalog_rows(runtime: Optional[dict], country: str = "") -> List[dict]:
+    enabled = set((runtime or {}).get("enabled") or [])
+    seeded = load_openroles_companies(country)
+    rows: List[dict] = []
+    for name, info in ENGINE_CATALOG.items():
+        status = engine_status(name)
+        row = {
+            "id": name,
+            "installed": status["installed"],
+            "install_detail": status["detail"],
+            "core": info.core,
+            "enabled_in_profile": (name in enabled) if runtime else None,
+            "blurb": info.blurb,
+            "regions": info.regions,
+            "scrapes": list(info.scrapes),
+            "needs": list(info.needs),
+            "notes": info.notes,
+            "capabilities": engine_capabilities(name),
+            "boards": _board_rows(name, country),
+            "preflight_errors": validate_sources({name: _engine_preview(name, country)}),
+        }
+        if name == "openroles":
+            row["seeded_boards"] = {
+                "count": len(seeded),
+                "source": "data/sources/openroles_companies.txt",
+                "sample": seeded[:5],
+                "country": country,
+            }
+        rows.append(row)
+    return rows
+
+
+def _locale_catalog(country: str, location: str) -> List[dict]:
+    rows: List[dict] = []
+    for site, spec in LOCALE_SITES.items():
+        rows.append(
+            {
+                "id": site,
+                "label": spec.get("label") or site,
+                "countries": [str(code) for code in spec.get("countries") or ()],
+                "regions": [str(code) for code in spec.get("regions") or ()],
+                "homepage": spec.get("homepage") or "",
+                "timeout_seconds": site_timeout(site),
+                "head_word": bool(spec.get("head_word")),
+                "aliases": [str(term) for term in spec.get("aliases") or ()],
+                "serves_country": bool(country) and site in locale_sites_for(country),
+                "serves_place": bool(country)
+                and locale_serves_place(site, country, location),
+            }
+        )
+    return rows
+
+
 # One parsed resume per file, keyed by (path, mtime), so calling get_jobs twice does
 # not re-parse the same PDF.
 _RESUME_TEXT_CACHE: dict = {}
@@ -487,6 +930,8 @@ def _persist_session(results_dir: Optional[str]) -> None:
             "profile_stem": _session_stem,
             "jobs": _session.all(),
             "playbook": _session_playbook,
+            "skipped_sources": _session_skipped,
+            "notes": _session_notes,
         }
         os.makedirs(results_dir, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
@@ -498,7 +943,7 @@ def _persist_session(results_dir: Optional[str]) -> None:
 def _load_session(results_dir: str) -> bool:
     """Load a persisted session into the in-memory store. Returns False if absent."""
     global _session, _session_profile, _session_playbook
-    global _session_stem
+    global _session_stem, _session_skipped, _session_notes
     path = _session_path(results_dir)
     if not os.path.exists(path):
         return False
@@ -510,6 +955,8 @@ def _load_session(results_dir: str) -> bool:
         _session_profile = payload.get("profile", {}) or {}
         _session_playbook = str(payload.get("playbook") or "")
         _session_stem = payload.get("profile_stem") or None
+        _session_skipped = list(payload.get("skipped_sources") or [])
+        _session_notes = list(payload.get("notes") or [])
         return True
     except (OSError, ValueError):
         log.warning("Could not load session from %s", path)
@@ -533,17 +980,13 @@ def _sorted_cards() -> List[dict]:
 
 
 def _report_cards(cards: List[dict], profile: Optional[dict]) -> List[dict]:
-    """Return the cards a rendered report prints, honoring ``report.max_cards``.
+    """Return the cards a rendered report prints, honoring its cap.
 
-    ``build_report`` caps its story at ``max_cards`` (24 by default, no cap at zero),
-    so an assessment gate that counted every card would demand judgments for roles the
-    report never prints.
+    The cap lives in ``engine.report.report_limit`` so the sweep, the renderer, and
+    this gate cannot disagree. An assessment gate that counted every card would
+    demand judgments for roles the report never prints.
     """
-    raw = ((profile or {}).get("report") or {}).get("max_cards")
-    try:
-        limit = 24 if raw in (None, "") else int(raw)
-    except (TypeError, ValueError):
-        limit = 24
+    limit = report_limit(profile)
     return list(cards) if limit <= 0 else list(cards)[:limit]
 
 
@@ -617,6 +1060,7 @@ _SWEEP_POLL_SECONDS = 0.1
 # Hosts abort long tool calls, so no request waits longer than this by default.
 _DEFAULT_WAIT_SECONDS = 45.0
 _MAX_WAIT_SECONDS = 600.0
+_LOGS_PRUNED = False
 
 
 class _SweepJob:
@@ -629,11 +1073,13 @@ class _SweepJob:
         include_seen: bool,
         debug_log: Optional[str],
         timestamp: Optional[str] = None,
+        include_dead: bool = False,
     ):
         self.id = uuid.uuid4().hex[:12]
         self.profile_path = profile_path
         self.deduplicate = deduplicate
         self.include_seen = include_seen
+        self.include_dead = include_dead
         self.debug_log = debug_log
         self.timestamp = timestamp
         self.status = "running"
@@ -671,13 +1117,21 @@ def _prune_sweep_jobs() -> None:
 def _apply_sweep_result(job: "_SweepJob") -> None:
     """Adopt a finished job's cards as the live session so later tools see them."""
     global _session, _session_profile, _session_dir, _last_history, _session_playbook
-    global _session_stem
+    global _session_stem, _session_skipped, _session_notes
     results = job.result or {}
+    if not isinstance(results, dict):
+        raise ValueError(
+            f"Sweep pipeline returned {type(results).__name__} instead of a result dict."
+        )
     _session = SweepSession()
     _session.set_many(results.get("cards", []) or [])
     _session_profile = results.get("profile", {}) or {}
     _session_dir = results.get("output_dir")
     _session_stem = results.get("profile_stem")
+    # Sources that returned nothing travel with the session so the report can
+    # name the gaps instead of implying complete coverage.
+    _session_skipped = list(results.get("skipped_sources") or [])
+    _session_notes = list(results.get("notes") or [])
     # A new sweep replaces every card, so the previous strategy text no longer applies.
     _session_playbook = ""
     scope = results.get("history_scope")
@@ -699,6 +1153,7 @@ def _run_sweep_job(job: "_SweepJob") -> None:
                 progress=job.record_progress,
                 deduplicate=job.deduplicate,
                 include_seen=job.include_seen,
+                include_dead=job.include_dead,
                 execution_method="mcp",
                 timestamp=job.timestamp,
             )
@@ -709,7 +1164,7 @@ def _run_sweep_job(job: "_SweepJob") -> None:
         job.status = "completed"
     except _EXPECTED as exc:
         job.error = str(exc)
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         job.status = "failed"
     except BaseException as exc:  # a broken sweep must not strand the job
         job.error = str(exc)
@@ -725,18 +1180,26 @@ def _start_sweep_job(
     include_seen: bool,
     debug_log: Optional[str],
     timestamp: Optional[str] = None,
+    include_dead: bool = False,
 ) -> "_SweepJob":
+    global _LOGS_PRUNED
+    if not _LOGS_PRUNED:
+        prune_logs(40)
+        _LOGS_PRUNED = True
     for job in _SWEEP_JOBS.values():
         if (
             job.status == "running"
             and job.profile_path == profile_path
             and job.deduplicate == deduplicate
             and job.include_seen == include_seen
+            and job.include_dead == include_dead
             and job.timestamp == timestamp
         ):
             log.info("Reusing running sweep job %s", job.id)
             return job
-    job = _SweepJob(profile_path, deduplicate, include_seen, debug_log, timestamp)
+    job = _SweepJob(
+        profile_path, deduplicate, include_seen, debug_log, timestamp, include_dead
+    )
     _SWEEP_JOBS[job.id] = job
     _prune_sweep_jobs()
     log.info("MCP run_sweep started (job=%s, profile=%s, debug_log=%s)",
@@ -818,11 +1281,19 @@ def _sweep_payload(job: "_SweepJob") -> str:
     results = job.result or {}
     previously_seen = results.get("previously_seen_count") or 0
     message = results.get("message")
-    if not message and previously_seen and not results.get("active_count"):
-        message = (
-            f"No new postings since the last sweep ({previously_seen} already reported). "
-            "Call run_sweep with include_seen=true to review them."
-        )
+    if not message and not results.get("active_count"):
+        new_count = results.get("new_count") or 0
+        if previously_seen and new_count:
+            message = (
+                f"Found {new_count} new posting(s), but every link was dead. "
+                f"{previously_seen} earlier postings are on file; call run_sweep "
+                "with include_seen=true to review them."
+            )
+        elif previously_seen:
+            message = (
+                f"No new postings since the last sweep ({previously_seen} already reported). "
+                "Call run_sweep with include_seen=true to review them."
+            )
     cards = _sorted_cards()
     mode = _assessment_mode(_session_profile)
     return _ok(
@@ -845,6 +1316,10 @@ def _sweep_payload(job: "_SweepJob") -> str:
         assessment_mode=mode,
         assessment_required=mode == "agent" or _judgments_required(),
         skipped_sources=results.get("skipped_sources", []),
+        expired_count=results.get("expired_count", 0),
+        removed=results.get("removed", []),
+        notes=results.get("notes") or [],
+        log_hint=results.get("log_hint") or log_hint_for_user(),
         elapsed_seconds=job.elapsed_seconds,
         message=message,
         **_portfolio_payload(),
@@ -864,6 +1339,180 @@ def _err(message: str, **fields) -> str:
 
 
 @mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+))
+def engine_catalog(
+    profile_path: Optional[str] = None,
+    location: Optional[str] = None,
+    country: Optional[str] = None,
+) -> str:
+    """
+    Lists every engine, board, locale board, and native seed reader with the state that decides which one fits.
+
+    Call this before you choose engines for a profile. The tool reports the evidence
+    and makes no choice: install state, credential readiness, country and state
+    coverage, seed counts for the profile's country, and what the profile already
+    searches. OpenRoles reports its ``seeded_boards``: the curated list it reads when
+    a profile names no companies, so you do not have to ask the user for slugs.
+    Weigh that evidence yourself, then call ``configure_engines`` or pass
+    ``engines``, ``boards``, and ``locale_sites`` to ``create_profile``.
+
+    Args:
+        profile_path: Optional saved profile. Its location resolves the country and
+            state that decide which locale boards can serve it, and its current
+            engine choice appears as ``enabled_in_profile`` and ``boards_in_use``.
+        location: Optional place to judge before a profile exists, such as
+            ``"Sydney, Australia"``. This value wins over a saved profile's location.
+        country: Optional ISO code or country name that overrides the inferred
+            country, such as ``"GB"``. This value wins over ``search.country``.
+
+    Returns:
+        JSON string with ``engines`` (each with boards, capabilities, install state,
+        and preflight errors), ``locale_boards`` (one row per national board with
+        ``serves_country`` and ``serves_place``), ``native_readers`` (seed counts per
+        reader), ``profile`` when a path is given, and ``guidance``.
+    """
+    try:
+        profile_data: dict = {}
+        resolved = None
+        if profile_path:
+            resolved = _resolve_read_path(profile_path, must_exist=True)
+            with _quiet_stdout():
+                profile_data = load_config(resolved) or {}
+        runtime = normalize_sources(profile_data) if resolved else None
+        search = profile_data.get("search") or {}
+        place = str(location or search.get("location") or "").strip()
+        explicit_country = country or search.get("country") or ""
+        resolved_country = country_for_search(place, explicit_country)
+        state = locale_place_state(place, resolved_country)
+        profile_block = None
+        if resolved:
+            profile_block = {
+                "path": resolved,
+                "name": profile_data.get("name", ""),
+                "titles": list(search.get("titles") or []),
+                "location": place,
+                "country": resolved_country,
+                "state": state,
+                "enabled_engines": runtime["enabled"],
+                "boards_in_use": _boards_in_use(profile_data, runtime),
+                "locale_boards": _locale_board_state(
+                    profile_data, resolved_country, place
+                ),
+                "engines_not_enabled": _engines_not_enabled(runtime, profile_data),
+            }
+        return _ok(
+            profile_path=resolved,
+            location=place,
+            country=resolved_country,
+            state=state,
+            engines=_engine_catalog_rows(runtime, resolved_country),
+            locale_boards=_locale_catalog(resolved_country, place),
+            native_readers=seed_catalog(resolved_country),
+            profile=profile_block,
+            guidance=(
+                "This tool reports evidence and does not choose. Pick the engines and "
+                "boards yourself from it: does a locale board serve this country and "
+                "state, is the engine installed or keyed, and is the board worth the "
+                "requests? Then call configure_engines with engines, boards, and "
+                "locale_sites, or pass the same three to create_profile. Locale boards "
+                "stay off until you name them."
+            ),
+        )
+    except _EXPECTED as exc:
+        _note_rejection(exc)
+        return _err(str(exc))
+    except Exception as exc:
+        log.exception("engine_catalog failed")
+        return _err(str(exc))
+
+
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=True,
+    idempotentHint=True,
+    openWorldHint=False,
+))
+def configure_engines(
+    profile_path: str,
+    engines: Optional[List[str]] = None,
+    boards: Optional[dict] = None,
+    locale_sites: Optional[List[str]] = None,
+    sources_config: Optional[dict] = None,
+    dry_run: bool = False,
+) -> str:
+    """
+    Applies the engine and board choice you made from engine_catalog to a saved profile.
+
+    This tool does not choose for you. Call ``engine_catalog`` first, decide which
+    engines and boards the profile needs, then name them here. Every change runs the
+    adapters' preflight checks before the file is written, so an engine with no key
+    or no board fails here instead of returning an empty sweep.
+
+    Args:
+        profile_path: Saved profile to change.
+        engines: Engine ids to enable, such as ``["jobspy", "ats", "keyed_api"]``.
+            This list replaces ``sources.enabled``, so an engine you omit stays off.
+            Leave it unset to keep the profile's current engine list.
+        boards: Per-engine board picks, the shape the wizard's picker returns, such as
+            ``{"ats": ["greenhouse", "locale_boards"], "jobspy": ["indeed"]}``. A list
+            of ``"engine:board"`` strings works too. This writes the same ``sources``
+            blocks ``create_profile`` writes.
+        locale_sites: Locale board ids to turn on, such as ``["reed"]`` for a British
+            profile or ``["ethical"]`` for Australia. Every id must serve the profile's
+            resolved country; ``engine_catalog`` marks which ones do. The profile's
+            location must resolve to a country.
+        sources_config: Extra ``sources`` settings to merge first, such as
+            ``{"keyed_api": {"providers": ["adzuna"]}}``. Engine blocks merge one
+            level deep.
+        dry_run: True to validate the plan and report it without writing the file.
+
+    Returns:
+        JSON string with the saved path, ``enabled_engines``, ``boards_in_use``,
+        ``locale_boards`` resolved for the country, ``engines_not_enabled`` and why,
+        the written ``sources`` block, and ``dry_run``.
+    """
+    try:
+        if not profile_path:
+            raise ValueError("profile_path is required")
+        if engines is None and boards is None and locale_sites is None and not sources_config:
+            raise ValueError(
+                "configure_engines needs at least one of engines, boards, "
+                "locale_sites, or sources_config"
+            )
+        resolved = _resolve_read_path(profile_path, must_exist=True)
+        with _quiet_stdout():
+            profile_data = load_config(resolved) or {}
+        if sources_config is not None:
+            if not isinstance(sources_config, dict):
+                raise ValueError("sources_config must be an object")
+            profile_data["sources"] = _merge_sources(
+                profile_data.get("sources") or {}, sources_config
+            )
+        runtime = _apply_engine_plan(
+            profile_data,
+            engines=engines,
+            boards=boards,
+            locale_sites=locale_sites,
+        )
+        payload = _engine_plan_payload(profile_data, runtime)
+        if dry_run:
+            return _ok(profile_path=resolved, saved=False, dry_run=True, **payload)
+        with _quiet_stdout():
+            saved = save_profile(profile_data, resolved)
+        return _ok(profile_path=saved, saved=True, dry_run=False, **payload)
+    except _EXPECTED as exc:
+        _note_rejection(exc)
+        return _err(str(exc))
+    except Exception as exc:
+        log.exception("configure_engines failed")
+        return _err(str(exc))
+
+
+@mcp.tool(annotations=ToolAnnotations(
     readOnlyHint=False,
     destructiveHint=True,
     idempotentHint=True,
@@ -880,6 +1529,10 @@ def create_profile(
     must_have_skills: Optional[List[str]] = None,
     synonyms: Optional[list] = None,
     platforms: Optional[dict] = None,
+    boards: Optional[dict] = None,
+    engines: Optional[List[str]] = None,
+    locale_sites: Optional[List[str]] = None,
+    custom_platforms: Optional[List[dict]] = None,
     sources_config: Optional[dict] = None,
     cache_config: Optional[dict] = None,
     orchestrator_config: Optional[dict] = None,
@@ -888,6 +1541,11 @@ def create_profile(
     portfolios: Optional[List[dict]] = None,
     pieces_per_card: Optional[int] = None,
     job_tracking: bool = True,
+    export_formats: Optional[List[str]] = None,
+    output_dir: Optional[str] = None,
+    timezone: Optional[str] = None,
+    report_config: Optional[dict] = None,
+    debug: bool = False,
     assessment: str = "agent",
     output_filename: Optional[str] = None
 ) -> str:
@@ -912,6 +1570,21 @@ def create_profile(
             [['docs-as-code', 'documentation as code']]. Matching then treats every
             member of a group as equivalent in both directions.
         platforms: Optional dictionary configuring platforms to sweep.
+        boards: Optional per-engine board picks, the shape the wizard's picker returns,
+            such as {"ats": ["greenhouse", "locale_boards"], "jobspy": ["indeed"]}. A list
+            of "engine:board" strings works too. This writes the profile's ``sources``
+            block, so it overrides ``sources_config`` for the engines it names and turns
+            every other engine off. Use ``sources_config`` when you need engine settings
+            rather than board choices.
+        engines: Optional engine ids to enable, such as ``["jobspy", "ats"]``. Call
+            ``engine_catalog`` first and pick from its evidence; this server does not
+            choose. This list replaces ``sources.enabled``, so an engine you omit
+            stays off.
+        locale_sites: Optional locale board ids to turn on, such as ``["reed"]`` for a
+            British profile. Every id must serve the location's resolved country;
+            ``engine_catalog`` marks which ones do.
+        custom_platforms: Optional list of custom platforms, each with a ``name`` and a
+            ``domain``, such as [{"name": "SmartRecruiters", "domain": "smartrecruiters.com"}].
         sources_config: Optional dictionary merged into the profile's ``sources`` block,
             such as {"enabled": ["jobspy", "openroles"], "openroles": {"companies": ["figma"]}}.
             Every enabled engine passes validation before the file is written.
@@ -936,6 +1609,13 @@ def create_profile(
             (``date_applied``, ``status``, ``interview_stage``, ``offer_amount``,
             ``offer_date``, ``follow_up_date``, ``contact``, ``notes``) and carries
             earlier values forward into later sweeps.
+        export_formats: Any of ``pdf``, ``csv``, and ``json`` (default all three).
+        output_dir: Folder for the sweep's files (default ``results``).
+        timezone: Clock behind report filenames, as an IANA name or a ±HH:MM offset.
+            Defaults to the machine's zone.
+        report_config: Optional report settings: ``style`` (``cards`` or ``legacy``),
+            ``cards_per_page``, and ``max_cards``. 0 for ``max_cards`` means unlimited.
+        debug: True writes rotating debug logs under logs/.
         assessment: ``agent`` (default) makes render_report refuse keyword-only cards
             until the agent submits judgments. ``keyword`` keeps keyword-overlap
             reports available for callers that want them.
@@ -970,6 +1650,29 @@ def create_profile(
         portfolio_block = _normalize_portfolio_block(
             portfolios, [track["name"] for track in tracks], pieces_per_card
         )
+        report_settings = _normalize_report_config(report_config)
+        export_settings = (
+            _normalize_export_formats(export_formats)
+            if export_formats is not None
+            else ["pdf", "csv", "json"]
+        )
+        timezone_value = None
+        if timezone:
+            timezone_value = str(timezone).strip()
+            if not timezone_value:
+                raise ValueError("timezone must be an IANA name or a ±HH:MM offset")
+            resolve_timezone(timezone_value)
+        custom_entries = normalize_custom_platforms(custom_platforms)
+        board_selection = normalize_boards(boards, "boards") if boards else None
+        if output_dir is not None:
+            output_dir = str(output_dir).strip()
+            if not output_dir:
+                raise ValueError("output_dir must be a non-empty string")
+            parts = output_dir.replace("\\", "/").split("/")
+            if os.path.isabs(output_dir) or ".." in parts:
+                raise ValueError(
+                    "output_dir must be a relative folder inside the workspace"
+                )
 
         platforms_config = {
             "greenhouse": True,
@@ -980,6 +1683,8 @@ def create_profile(
         }
         if platforms:
             platforms_config.update(platforms)
+        if custom_entries:
+            platforms_config["custom"] = custom_entries
 
         profile_data = {
             "name": name,
@@ -998,11 +1703,17 @@ def create_profile(
             "platforms": platforms_config,
             "report": {"assessment": assessment_value},
             "export": {
-                "format": "pdf,csv,json",
-                "output_dir": "results",
+                "format": ",".join(export_settings),
+                "output_dir": output_dir or "results",
                 "tracking": bool(job_tracking),
             },
         }
+        if timezone_value:
+            profile_data["export"]["timezone"] = timezone_value
+        if report_settings:
+            profile_data["report"].update(report_settings)
+        if debug:
+            profile_data["debug"] = True
         if tracks:
             profile_data["resume"]["tracks"] = tracks
         if portfolio_block["sources"]:
@@ -1028,6 +1739,41 @@ def create_profile(
             profile_data["sources"], engine_notes = _default_mcp_sources_config()
             runtime = normalize_sources(profile_data)
 
+        if board_selection:
+            # The picker answer carries the whole selection, so it replaces the
+            # engine blocks it names and switches the engines it omits off.
+            profile_data["sources"] = boards_to_sources(
+                board_selection, profile_data.get("sources") or {}
+            )
+            ats_boards = list(board_selection.get("ats") or [])
+            for key in ("greenhouse", "ashby", "lever", "workable"):
+                profile_data["platforms"][key] = key in ats_boards
+            runtime = normalize_sources(profile_data)
+            errors = validate_sources(
+                {engine: runtime["engines"][engine] for engine in runtime["enabled"]}
+            )
+            if errors:
+                raise ValueError("Invalid boards: " + "; ".join(errors))
+            # A board pick can enable an engine the default check skipped, so drop
+            # any note that no longer describes the saved profile.
+            engine_notes = {
+                name: reason
+                for name, reason in engine_notes.items()
+                if name not in runtime["enabled"]
+            }
+
+        if engines is not None or locale_sites is not None:
+            # The agent's own judgment, applied after the picker answer so an
+            # explicit engine list and locale board choice win.
+            runtime = _apply_engine_plan(
+                profile_data, engines=engines, locale_sites=locale_sites
+            )
+            engine_notes = {
+                name: reason
+                for name, reason in engine_notes.items()
+                if name not in runtime["enabled"]
+            }
+
         target_path = (
             _safe_output_path(output_filename)
             if output_filename
@@ -1044,10 +1790,153 @@ def create_profile(
             **_portfolio_payload(profile_data),
         )
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("create_profile failed")
+        return _err(str(exc))
+
+
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+))
+def profile_interview_questions(profile_path: Optional[str] = None) -> str:
+    """
+    Returns the profile interview: the same questions the wizard asks, in order.
+
+    Use this when the user wants a guided setup in chat. Ask each question in order,
+    then pass every answer to ``create_profile_from_interview`` with the question id
+    as the key. Pass ``profile_path`` to seed the interview from a saved profile, so
+    each default is that profile's current value.
+
+    Args:
+        profile_path: Optional saved profile whose answers seed the defaults.
+
+    Returns:
+        JSON string with ``questions``. Each entry carries ``id``, ``label``, the
+        profile field it writes (``writes_to``), ``answer_type``, ``hint``,
+        ``required``, ``default``, and ``choices`` where the answer is enumerated.
+    """
+    resolved = None
+    try:
+        base: dict = {}
+        if profile_path:
+            resolved = _resolve_read_path(profile_path, must_exist=True)
+            with _quiet_stdout():
+                base = load_config(resolved)
+        return _ok(
+            profile_path=resolved,
+            questions=interview_questions(base or None),
+            guidance=(
+                "Ask each question in order and record the answer under its id. "
+                "Only name, titles, location, and resume_path are required; every "
+                "other answer falls back to its default. Send the finished answers to "
+                "create_profile_from_interview."
+            ),
+        )
+    except _EXPECTED as exc:
+        _note_rejection(exc)
+        return _err(str(exc))
+    except Exception as exc:
+        log.exception("profile_interview_questions failed")
+        return _err(str(exc))
+
+
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=True,
+    idempotentHint=True,
+    openWorldHint=False,
+))
+def create_profile_from_interview(
+    answers: dict,
+    profile_path: Optional[str] = None,
+    output_filename: Optional[str] = None,
+) -> str:
+    """
+    Creates or updates a Sweepy profile from the wizard's interview answers.
+
+    Call ``profile_interview_questions`` first, ask the user each question in order,
+    then pass the answers here keyed by question id. An answer the caller omits keeps
+    its default, or the saved value when ``profile_path`` names an existing profile.
+    The file lands in the same shape the wizard saves, so the two routes stay
+    interchangeable.
+
+    Args:
+        answers: Question id to answer, such as {"name": "Alice", "titles": ["UX Writer"],
+            "location": "London, United Kingdom", "resume_path": "C:/cv/alice.pdf",
+            "platforms": {"ats": ["greenhouse", "locale_boards"]}}.
+        profile_path: Optional saved profile to update. Its answers seed every question
+            the caller leaves out, and the profile is overwritten unless
+            ``output_filename`` names another file.
+        output_filename: Optional custom YAML path (defaults to the saved profile, or
+            ``profiles/{name}_{title}.yaml`` for a new one).
+
+    Returns:
+        JSON string with the saved profile path, the enabled engines, the engines left
+        off and why, the resume documents the profile points at, and the portfolio
+        state.
+    """
+    try:
+        if not isinstance(answers, dict):
+            raise ValueError("answers must be an object keyed by question id")
+
+        base: dict = {}
+        source_path = None
+        if profile_path:
+            source_path = _resolve_read_path(profile_path, must_exist=True)
+            with _quiet_stdout():
+                base = load_config(source_path)
+
+        profile_data = profile_from_interview(answers, base or None)
+
+        resume_path = str((profile_data.get("resume") or {}).get("path") or "").strip()
+        if not resume_path:
+            raise ValueError("resume_path must point to a .pdf or .docx file")
+        resolved_resume = _resolve_read_path(resume_path, must_exist=True)
+        if not resolved_resume.lower().endswith((".pdf", ".docx")):
+            raise ValueError(
+                f"resume_path must point to a .pdf or .docx file: {resume_path!r}"
+            )
+        profile_data["resume"]["path"] = resolved_resume
+
+        for track in profile_data["resume"].get("tracks") or []:
+            track_path = str(track.get("path") or "").strip()
+            if track_path:
+                track["path"] = _resolve_read_path(track_path, must_exist=True)
+
+        runtime = normalize_sources(profile_data)
+        errors = validate_sources(
+            {engine: runtime["engines"][engine] for engine in runtime["enabled"]}
+        )
+        if errors:
+            raise ValueError("Invalid profile setup: " + "; ".join(errors))
+
+        target_path = (
+            _safe_output_path(output_filename)
+            if output_filename
+            else _safe_output_path(source_path or _default_profile_path(profile_data))
+        )
+        with _quiet_stdout():
+            saved_path = save_profile(profile_data, target_path)
+        return _ok(
+            profile_path=saved_path,
+            enabled_engines=runtime["enabled"],
+            engines_not_enabled=_engines_not_enabled(runtime, profile_data),
+            resume_tracks=[
+                str(track.get("name") or "") for track in profile_data["resume"].get("tracks") or []
+            ],
+            **_resume_payload(profile_data, include_text=False),
+            **_portfolio_payload(profile_data),
+        )
+    except _EXPECTED as exc:
+        _note_rejection(exc)
+        return _err(str(exc))
+    except Exception as exc:
+        log.exception("create_profile_from_interview failed")
         return _err(str(exc))
 
 
@@ -1136,7 +2025,7 @@ def set_portfolio(
             **_portfolio_payload(profile),
         )
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("set_portfolio failed")
@@ -1154,6 +2043,7 @@ async def run_sweep(
     ctx: Context = None,
     deduplicate: bool = True,
     include_seen: bool = False,
+    include_dead: bool = False,
     wait_seconds: int = 45,
     timestamp: Optional[str] = None,
 ) -> str:
@@ -1183,11 +2073,22 @@ async def run_sweep(
     `history.retention_days` (4 by default). When every discovered posting is a
     repeat, the payload reports `previously_seen_count` and no new cards.
 
+    Dead links stay hidden the same way. A posting whose link came back dead is
+    suppressed for `history.dead_ttl_days` (1 day by default), so a rerun never
+    probes it again; pass `include_dead=true` to re-check it now.
+
+    Every completed sweep carries `notes` and `log_hint`. Read both before you
+    describe a thin result: `notes` names dead links, sources that returned
+    nothing, earlier postings, and any warnings the run logged, and `log_hint`
+    holds the debug log path or the flag that turns logging on.
+
     Args:
         profile_path: Optional path to the profile YAML. If omitted, uses the last saved
             profile, then the first conventional profile on disk.
         deduplicate: Remove repeated URLs and matching postings from different boards for this run. Defaults to True.
         include_seen: Report previously seen postings too, refreshing their history. Defaults to False.
+        include_dead: Re-check postings confirmed dead in the last day. Defaults to False; a posting
+            confirmed dead is skipped for `history.dead_ttl_days` (1 day) to stop repeat probes.
         wait_seconds: Longest time to block before returning progress (default 45, clamped to 0..600).
             Hosts with tighter limits can set `SWEEPY_MCP_WAIT_SECONDS` to lower the cap.
         timestamp: The user's local time for the report filenames, as `YYYY-MM-DD-HHMMSS`
@@ -1197,20 +2098,26 @@ async def run_sweep(
 
     Returns:
         JSON string reporting `sweep_status`, plus the active role count, the number of
-        new and previously seen postings, top matches, generated report paths, and the
-        debug log path once the sweep completes.
+        new and previously seen postings, `expired_count` with the `removed` postings
+        whose links were dead, top matches, generated report paths, `notes`, `log_hint`,
+        and the debug log path once the sweep completes.
     """
     try:
         resolved = _resolve_read_path(profile_path, must_exist=True) if profile_path else None
         stamp = normalize_stamp(timestamp)
         debug_log = enable_debug_logging()
         job = _start_sweep_job(
-            resolved, bool(deduplicate), bool(include_seen), debug_log, stamp
+            resolved,
+            bool(deduplicate),
+            bool(include_seen),
+            debug_log,
+            stamp,
+            bool(include_dead),
         )
         await _await_sweep_job(job, _clamp_wait(wait_seconds), ctx)
         return _sweep_payload(job)
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("run_sweep failed")
@@ -1252,7 +2159,7 @@ async def get_sweep_status(
         await _await_sweep_job(job, _clamp_wait(wait_seconds), ctx)
         return _sweep_payload(job)
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("get_sweep_status failed")
@@ -1281,7 +2188,8 @@ def clear_history(
     profile_stem: Optional[str] = None,
 ) -> str:
     """
-    Forgets the postings Sweepy already reported so the next sweep can report them again.
+    Forgets the postings Sweepy already reported, along with the dead links it
+    confirmed, so the next sweep can report and re-check them again.
 
     Histories are per profile. Pass `profile_path` or `profile_stem` to clear a specific
     profile, or call with neither after a sweep to clear the profile that sweep used.
@@ -1320,7 +2228,7 @@ def clear_history(
         cleared = store.clear(scope)
         return _ok(scope=scope, cleared=cleared, remaining=store.stats(scope)["count"])
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("clear_history failed")
@@ -1386,7 +2294,7 @@ def get_results(
         }
         return _ok(**summary)
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("get_results failed")
@@ -1459,6 +2367,7 @@ def export_report(
         base_out = os.path.join(target_dir, stem)
 
         tracking_stem = profile_stem or _profile_stem_from_result(stem)
+        profile = _profile_for_export(tracking_stem, candidate_name)
         tracking = (
             job_tracking
             if job_tracking is not None
@@ -1474,9 +2383,14 @@ def export_report(
             try:
                 with _quiet_stdout():
                     if roles and "match_value" in roles[0]:
-                        pages = build_report(roles, pdf_path, {"name": candidate_name})
+                        pages = build_report(roles, pdf_path, profile, total=len(roles))
                     else:
-                        pages = build_pdf(roles, pdf_path, candidate_name)
+                        pages = build_pdf(
+                            roles,
+                            pdf_path,
+                            profile.get("name") or candidate_name,
+                            total=len(roles),
+                        )
                 generated["pdf"] = os.path.realpath(pdf_path)
                 generated["pdf_pages"] = pages
             except Exception as e:
@@ -1523,9 +2437,16 @@ def export_report(
         if not generated:
             return _err("Failed to generate any report formats.", errors=errors)
 
-        return _ok(source_file=source_json, roles_exported=len(roles), generated=generated, errors=errors)
+        return _ok(
+            source_file=source_json,
+            roles_exported=len(roles),
+            pdf_cards=len(_report_cards(roles, profile)),
+            pdf_limit=report_limit(profile),
+            generated=generated,
+            errors=errors,
+        )
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("export_report failed")
@@ -1569,7 +2490,7 @@ def convert_docx(
             out_path = convert_docx_to_pdf(resolved_docx, target)
         return _ok(pdf_path=os.path.realpath(out_path))
     except (*_EXPECTED, RuntimeError) as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("convert_docx failed")
@@ -1610,7 +2531,7 @@ def convert_document(
             out_path = convert_to_pdf(source, target)
         return _ok(pdf_path=os.path.realpath(out_path), source_path=source)
     except (*_EXPECTED, RuntimeError) as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("convert_document failed")
@@ -1675,9 +2596,11 @@ def get_jobs(
 
     Returns:
         JSON string with the list of card records, the resume documents for the profile,
-        the portfolio setup, and guidance for the portfolio step. When a sweep is still
-        running, the payload also reports `sweep_status`, `running_job_id`, and its
-        progress, because the cards predate that sweep.
+        the portfolio setup, and guidance for the portfolio step. The sweep's
+        `skipped_sources` and `notes` travel with the session, so a thin result still
+        explains itself here. When a sweep is still running, the payload also reports
+        `sweep_status`, `running_job_id`, and its progress, because the cards predate
+        that sweep.
     """
     try:
         _resolve_session(results_dir, profile_stem)
@@ -1705,11 +2628,20 @@ def get_jobs(
                 running_job_id=newest.id,
                 progress=newest.progress,
                 message="A sweep is still running. Call get_sweep_status before using these cards.",
+                skipped_sources=_session_skipped,
+                notes=_session_notes,
                 **portfolio,
             )
-        return _ok(**counts, jobs=cards, **resume, **portfolio)
+        return _ok(
+            **counts,
+            jobs=cards,
+            **resume,
+            skipped_sources=_session_skipped,
+            notes=_session_notes,
+            **portfolio,
+        )
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("get_jobs failed")
@@ -1848,7 +2780,7 @@ def submit_judgments(
         _persist_session(_session_dir)
         return _ok(job=card)
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("submit_judgments failed")
@@ -1938,7 +2870,7 @@ def import_jobs(
         _persist_session(_session_dir)
         return _ok(imported=imported, skipped=skipped)
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("import_jobs failed")
@@ -1982,7 +2914,8 @@ def render_report(
             conversation so the report carries the user's date and time.
 
     Returns:
-        JSON string with the output path, page count, and the playbook it used.
+        JSON string with the output path, page count, the printed card count, the
+        cap, and the playbook it used.
     """
     global _session_playbook
     try:
@@ -2014,17 +2947,21 @@ def render_report(
 
         os.makedirs(os.path.dirname(pdf_path) or ".", exist_ok=True)
         with _quiet_stdout():
-            pages = build_report(cards, pdf_path, profile, playbook=playbook)
+            pages = build_report(
+                cards, pdf_path, profile, playbook=playbook, skipped=_session_skipped
+            )
 
         _persist_session(_session_dir)
         return _ok(
             pdf_report=os.path.realpath(pdf_path),
             pages=pages,
             card_count=len(cards),
+            pdf_cards=len(_report_cards(cards, profile)),
+            pdf_limit=report_limit(profile),
             playbook_saved=bool(_session_playbook),
         )
     except _EXPECTED as exc:
-        log.warning("%s: %s", type(exc).__name__, exc)
+        _note_rejection(exc)
         return _err(str(exc))
     except Exception as exc:
         log.exception("render_report failed")
@@ -2034,6 +2971,8 @@ def render_report(
 if __name__ == "__main__":
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(logging.Formatter("%(message)s"))
+    # stderr is the transport's own channel: only real breakage belongs there.
+    handler.setLevel(logging.WARNING)
     log.addHandler(handler)
     log.setLevel(logging.INFO)
     log.propagate = False

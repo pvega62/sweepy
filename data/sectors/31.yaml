@@ -1,0 +1,111 @@
+# 31 — Healthcare Support
+# Aide and assistant work: the entry point into healthcare and the fastest
+# hiring loop in the sector. Certificate in the posting, not a degree.
+sector: "31"
+name: Healthcare Support
+soc_group: "31-0000"
+coverage: high
+
+titles:
+  - certified nursing assistant
+  - medical assistant
+  - home health aide
+  - patient care technician
+  - phlebotomist
+  - caregiver
+  - behavioral health technician
+  - surgical technologist
+
+aliases:
+  "certified nursing assistant":
+    - cna
+    - nursing assistant
+    - nurse aide
+    - geriatric aide
+    - patient care assistant
+    - resident care assistant
+  "medical assistant":
+    - cma
+    - clinical medical assistant
+    - medical office assistant
+    - back office medical assistant
+    - certified medical assistant
+  "home health aide":
+    - hha
+    - home care aide
+    - home caregiver
+    - personal care aide
+    - in-home caregiver
+  "patient care technician":
+    - pct
+    - patient care associate
+    - patient care assistant
+    - ed technician
+    - er technician
+  "phlebotomist":
+    - phlebotomy technician
+    - mobile phlebotomist
+    - blood collection technician
+  "caregiver":
+    - direct support professional
+    - dsp
+    - residential aide
+    - companion caregiver
+    - personal care assistant
+  "behavioral health technician":
+    - bht
+    - mental health technician
+    - behavioral technician
+    - psychiatric aide
+  "surgical technologist":
+    - surgical tech
+    - scrub tech
+    - or tech
+    - sterile processing technician
+
+# Local titles. A British ward hires a "healthcare assistant" and a "carer"; a
+# Canadian clinic hires a "registered practical nurse".
+locales:
+  en-GB:
+    search:
+      "certified nursing assistant": [healthcare assistant, nursing auxiliary]
+      "caregiver": [care assistant, carer, support worker]
+      "home health aide": [home carer, domiciliary care worker]
+      "patient care technician": [healthcare support worker]
+    match:
+      "behavioral health technician": [mental health support worker]
+      "surgical technologist": [operating department practitioner]
+  en-CA:
+    search:
+      "certified nursing assistant": [registered practical nurse, health care aide]
+      "home health aide": [personal support worker]
+
+exclude_titles:
+  - registered nurse
+  - nurse practitioner
+  - physician assistant
+  - pharmacist
+  - software engineer
+  - veterinary technician
+
+credentials:
+  common:
+    - CNA certification
+    - BLS
+    - CPR
+    - state certification
+    - food handler card
+    - bilingual Spanish
+
+shifts:
+  - day shift
+  - night shift
+  - overnight
+  - 12-hour shift
+  - per diem
+  - weekend
+
+notes: >
+  High volume, high turnover, so the same employer reposts often inside the
+  history window. Home care agencies skew toward Workable and small local
+  boards.

@@ -1,0 +1,17 @@
+# Recruitee tenants (one per line). Lines starting with '#' are ignored, and so
+# is anything after a '#' on a line.
+# Fetch endpoint: https://{tenant}.recruitee.com/api/offers/
+# To extend, copy the subdomain from the company's Recruitee careers URL.
+#
+# Every tenant below answered on 2026-12-01 with a full board, and the offer
+# payload carries the description and the requirements inline, so no extra
+# request is needed to score a posting.
+#
+# End every line with the tenant's country; Sweepy reads only the tenants that
+# match the profile's country.
+#
+# The verified tenant is a Dutch employer. A US profile keeps only the postings
+# inside its area, and now it no longer spends the request to find that out.
+bunq           # 17 offers, all with full text, NL
+channable      # 9 offers, Utrecht, NL
+vandebron      # 9 offers, Amsterdam, NL

@@ -124,14 +124,26 @@ def history_scope(profile_stem: Optional[str]) -> str:
 
 
 def build_history(runtime: Optional[dict]) -> Optional["SweepHistory"]:
-    """Build the history store for a resolved profile, or ``None`` when disabled."""
+    """Build the memory store, or ``None`` when the profile wants no memory at all.
+
+    ``reporting`` gates the seen-jobs dedupe. Tombstones run whenever
+    ``dead_ttl_days`` is positive, even when ``enabled`` is false: a dead link is
+    a fact about the board, not a record of what was reported.
+    """
     cfg = (runtime or {}).get("history") or {}
-    if not cfg.get("enabled", True):
+    reporting = bool(cfg.get("enabled", True))
+    try:
+        ttl = max(0.0, float(cfg.get("dead_ttl_days", 1) or 0))
+    except (TypeError, ValueError):
+        ttl = 1.0
+    if not reporting and ttl <= 0:
         return None
     return SweepHistory(
         path=cfg.get("path"),
         retention_days=cfg.get("retention_days", 4),
         match=cfg.get("match", MATCH_URL_OR_ROLE),
+        reporting=reporting,
+        dead_ttl_days=ttl,
     )
 
 
@@ -149,12 +161,19 @@ class SweepHistory:
         path: Optional[str] = None,
         retention_days: float = 4,
         match: str = MATCH_URL_OR_ROLE,
+        reporting: bool = True,
+        dead_ttl_days: float = 1.0,
     ):
         self.path = path or default_history_path()
         try:
             self.retention_days = max(0.0, float(retention_days))
         except (TypeError, ValueError):
             self.retention_days = 4.0
+        try:
+            self.dead_ttl_days = max(0.0, float(dead_ttl_days))
+        except (TypeError, ValueError):
+            self.dead_ttl_days = 1.0
+        self.reporting = bool(reporting)
         self.match = match if match in _MATCH_MODES else MATCH_URL_OR_ROLE
 
     def _connect(self) -> sqlite3.Connection:
@@ -186,6 +205,23 @@ class SweepHistory:
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS seen_jobs_seen ON seen_jobs(last_seen_at)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dead_jobs (
+                scope TEXT NOT NULL,
+                job_key TEXT NOT NULL,
+                url_key TEXT,
+                role_key TEXT,
+                url TEXT,
+                reason TEXT NOT NULL DEFAULT '',
+                checked_at REAL NOT NULL,
+                PRIMARY KEY (scope, job_key)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS dead_jobs_checked ON dead_jobs(scope, checked_at)"
         )
         conn.commit()
         return conn
@@ -229,6 +265,112 @@ class SweepHistory:
 
         self._touch(seen, scope, mode)
         return fresh, seen
+
+    def filter_known_dead(
+        self,
+        jobs: Iterable[dict],
+        scope: str,
+        match: Optional[str] = None,
+    ) -> Tuple[List[dict], List[dict]]:
+        """Split jobs into first-time and recently-confirmed-dead lists."""
+        jobs = list(jobs or [])
+        mode = match if match in _MATCH_MODES else self.match
+        if not jobs or self.dead_ttl_days <= 0:
+            return jobs, []
+
+        cutoff = time.time() - self.dead_ttl_days * _SECONDS_PER_DAY
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT url_key, role_key FROM dead_jobs "
+                    "WHERE scope = ? AND checked_at >= ?",
+                    (scope, cutoff),
+                ).fetchall()
+        except (sqlite3.Error, OSError) as exc:
+            log.warning("Dead-link read failed: %s", exc)
+            return jobs, []
+
+        dead_urls = {row[0] for row in rows if row[0]}
+        dead_roles = {row[1] for row in rows if row[1]}
+
+        fresh: List[dict] = []
+        known: List[dict] = []
+        for job in jobs:
+            ukey = url_key(job.get("url"))
+            rkey = role_key(job.get("title"), job.get("company"), job.get("location"))
+            dead = bool(ukey and ukey in dead_urls) or (
+                mode == MATCH_URL_OR_ROLE and bool(rkey and rkey in dead_roles)
+            )
+            (known if dead else fresh).append(job)
+        return fresh, known
+
+    def record_dead(
+        self,
+        jobs: Iterable[dict],
+        scope: str,
+        reason: str = "dead link",
+    ) -> int:
+        """Tombstone postings a sweep confirmed dead, so the next sweep skips them."""
+        jobs = list(jobs or [])
+        if not jobs or self.dead_ttl_days <= 0:
+            return 0
+        now = time.time()
+        rows = []
+        for job in jobs:
+            ukey = url_key(job.get("url"))
+            rkey = role_key(job.get("title"), job.get("company"), job.get("location"))
+            if not (ukey or rkey):
+                continue
+            rows.append(
+                (
+                    scope,
+                    ukey or rkey,
+                    ukey,
+                    rkey,
+                    str(job.get("url") or ""),
+                    str(job.get("reason") or reason),
+                    now,
+                )
+            )
+        if not rows:
+            return 0
+        try:
+            with self._connect() as conn:
+                conn.executemany(
+                    """
+                    INSERT INTO dead_jobs (
+                        scope, job_key, url_key, role_key, url, reason, checked_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(scope, job_key) DO UPDATE SET
+                        url_key = excluded.url_key,
+                        role_key = excluded.role_key,
+                        url = excluded.url,
+                        reason = excluded.reason,
+                        checked_at = excluded.checked_at
+                    """,
+                    rows,
+                )
+                conn.commit()
+                return len(rows)
+        except (sqlite3.Error, OSError) as exc:
+            log.warning("Dead-link write failed: %s", exc)
+            return 0
+
+    def prune_dead(self) -> int:
+        """Drop tombstones past ``dead_ttl_days``."""
+        if self.dead_ttl_days <= 0:
+            return 0
+        cutoff = time.time() - self.dead_ttl_days * _SECONDS_PER_DAY
+        try:
+            with self._connect() as conn:
+                deleted = conn.execute(
+                    "DELETE FROM dead_jobs WHERE checked_at < ?", (cutoff,)
+                ).rowcount
+                conn.commit()
+                return deleted
+        except (sqlite3.Error, OSError) as exc:
+            log.warning("Dead-link prune failed: %s", exc)
+            return 0
 
     def _touch(self, jobs: List[dict], scope: str, mode: str) -> None:
         """Refresh ``last_seen_at`` for postings this sweep rediscovered."""
@@ -338,10 +480,12 @@ class SweepHistory:
             with self._connect() as conn:
                 if scope is None:
                     deleted = conn.execute("DELETE FROM seen_jobs").rowcount
+                    conn.execute("DELETE FROM dead_jobs")
                 else:
                     deleted = conn.execute(
                         "DELETE FROM seen_jobs WHERE scope = ?", (scope,)
                     ).rowcount
+                    conn.execute("DELETE FROM dead_jobs WHERE scope = ?", (scope,))
                 conn.commit()
                 return deleted
         except (sqlite3.Error, OSError) as exc:

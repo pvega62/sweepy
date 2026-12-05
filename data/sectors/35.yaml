@@ -1,0 +1,109 @@
+# 35 — Food Preparation and Serving Related
+# Hourly, shift-driven, and the sector where a schedule conflict disqualifies a
+# role faster than pay does.
+sector: "35"
+name: Food Preparation and Serving Related
+soc_group: "35-0000"
+coverage: high
+
+titles:
+  - line cook
+  - prep cook
+  - sous chef
+  - executive chef
+  - restaurant manager
+  - food service manager
+  - server
+  - bartender
+  - barista
+
+aliases:
+  "line cook":
+    - cook
+    - grill cook
+    - saute cook
+    - kitchen cook
+    - lead cook
+    - pantry cook
+  "prep cook":
+    - prep chef
+    - kitchen prep
+    - food prep worker
+    - prep worker
+  "sous chef":
+    - assistant kitchen manager
+    - kitchen supervisor
+    - chef de partie
+    - junior sous chef
+  "executive chef":
+    - head chef
+    - chef
+    - kitchen manager
+    - culinary director
+  "restaurant manager":
+    - assistant restaurant manager
+    - front of house manager
+    - floor manager
+    - shift manager
+    - general manager
+  "food service manager":
+    - food service director
+    - dietary manager
+    - cafeteria manager
+    - dining services manager
+  "server":
+    - waiter
+    - waitress
+    - food server
+    - dining room server
+    - front waiter
+  "bartender":
+    - mixologist
+    - bar back
+    - lead bartender
+  "barista":
+    - coffee barista
+    - lead barista
+    - cafe attendant
+
+# Local titles. A British kitchen advertises "waiting staff", "bar staff", and
+# a "kitchen porter"; "chef de partie" is the line-cook station.
+locales:
+  en-GB:
+    search:
+      "server": [waiter, waitress, waiting staff]
+      "bartender": [bar staff, barman, bar person]
+      "prep cook": [kitchen assistant, commis chef]
+      "line cook": [chef de partie]
+      "restaurant manager": [front of house manager]
+    match:
+      "prep cook": [kitchen porter]
+      "food service manager": [catering manager]
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - account executive
+  - warehouse associate
+  - truck driver
+
+credentials:
+  common:
+    - food handler card
+    - ServSafe
+    - TIPS certification
+    - alcohol certification
+    - bilingual Spanish
+
+shifts:
+  - morning
+  - evening
+  - overnight
+  - weekend
+  - part-time
+  - seasonal
+
+notes: >
+  Restaurant groups publish through Workable and SmartRecruiters; independent
+  restaurants often publish nowhere, so a metro list will undercount them.
+  Schedule language sits in the posting body more often than the title.

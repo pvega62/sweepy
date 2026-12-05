@@ -6,12 +6,13 @@ from typing import Dict, List, Optional
 
 from engine.adapters import ADAPTERS
 from engine.engine_defaults import (
-    DEFAULT_APIFY_ACTOR,
     DEFAULT_CACHE,
+    DEFAULT_FREE_API_PROVIDERS,
     DEFAULT_HIREHUNT_SOURCES,
     DEFAULT_HISTORY,
     DEFAULT_JOBDROP_SITES,
     DEFAULT_JOBSPY_SITES,
+    DEFAULT_KEYED_API_PROVIDERS,
     DEFAULT_OPENROLES_ATS,
     DEFAULT_ORCHESTRATOR,
     DEFAULT_USER_AGENT,
@@ -46,10 +47,12 @@ def default_engine_config(name: str) -> dict:
             "fetch_descriptions": True,
             "proxies": [],
         }
-    if name == "apify":
-        return {"token": None, "actor": DEFAULT_APIFY_ACTOR}
     if name == "ats":
         return {"sources": {}, "platforms": {}}
+    if name == "free_api":
+        return {"providers": list(DEFAULT_FREE_API_PROVIDERS), "max_age_days": 0}
+    if name == "keyed_api":
+        return {"providers": list(DEFAULT_KEYED_API_PROVIDERS), "results_per_title": 25}
     return {}
 
 
@@ -65,7 +68,25 @@ def _native_source_enabled(raw: dict, platforms: dict, key: str) -> bool:
 def _ats_enabled(raw: dict, platforms: dict) -> bool:
     if any(_native_source_enabled(raw, platforms, key) for key in _NATIVE_SOURCES):
         return True
-    return bool((raw.get("builtinnyc") or {}).get("enabled", True))
+    # Built In NYC and Computrabajo gate on their own country rather than on a
+    # platform toggle, so either one keeps the board readers switched on.
+    # Locale boards are opt-in and off by default, so only an explicit
+    # ``enabled: true`` turns the engine on.
+    return (
+        bool((raw.get("builtinnyc") or {}).get("enabled", True))
+        or bool((raw.get("computrabajo") or {}).get("enabled", True))
+        or bool((raw.get("locale_boards") or {}).get("enabled", False))
+    )
+
+
+def _wants_openroles(raw: dict) -> bool:
+    """True when the profile asks for OpenRoles by either switch."""
+    if (raw.get("openroles") or {}).get("enabled"):
+        return True
+    explicit = raw.get("enabled")
+    if isinstance(explicit, str):
+        explicit = explicit.split(",")
+    return "openroles" in {str(name).strip().lower() for name in (explicit or [])}
 
 
 def normalize_sources(profile: Optional[dict]) -> dict:
@@ -78,19 +99,50 @@ def normalize_sources(profile: Optional[dict]) -> dict:
         raw = {**migrated, **raw}
         platforms = {}
 
+    # A profile that asks for OpenRoles but names no companies reads the curated
+    # board list. An explicit empty list keeps meaning "off", so a profile can
+    # still decline the engine without editing the switch.
+    if _wants_openroles(raw) and (raw.get("openroles") or {}).get("companies") is None:
+        from engine.sources import load_openroles_companies
+
+        seeded = load_openroles_companies(
+            str((profile.get("search") or {}).get("country") or "")
+        )
+        if seeded:
+            raw["openroles"] = {**(raw.get("openroles") or {}), "companies": seeded}
+            log.info(
+                "openroles: reading %d boards from data/sources/openroles_companies.txt",
+                len(seeded),
+            )
+
     jobspy_cfg = {**default_engine_config("jobspy"), **(raw.get("jobspy") or {})}
     jobspy_cfg["sites"] = jobspy_sites(raw.get("jobspy") or {})
 
     engines = {
         "jobspy": jobspy_cfg,
         "ats": {
-            "sources": {key: copy.deepcopy(raw[key]) for key in (*_NATIVE_SOURCES, "builtinnyc") if key in raw},
+            "sources": {
+                key: copy.deepcopy(raw[key])
+                for key in (*_NATIVE_SOURCES, "builtinnyc", "computrabajo", "locale_boards")
+                if key in raw
+            },
             "platforms": platforms,
         },
         "hirehunt": {**default_engine_config("hirehunt"), **(raw.get("hirehunt") or {})},
+        "free_api": {
+            **default_engine_config("free_api"),
+            **(raw.get("free_api") or {}),
+            # The platform picker may name the feeds; the adapter reads the gate.
+            "platforms": platforms,
+        },
         "openroles": {**default_engine_config("openroles"), **(raw.get("openroles") or {})},
         "jobdrop": {**default_engine_config("jobdrop"), **(raw.get("jobdrop") or {})},
-        "apify": {**default_engine_config("apify"), **(raw.get("apify") or {})},
+        "keyed_api": {
+            **default_engine_config("keyed_api"),
+            **(raw.get("keyed_api") or {}),
+            # The platform picker may name the services; the adapter reads the gate.
+            "platforms": platforms,
+        },
     }
 
     disabled = {
@@ -106,7 +158,7 @@ def normalize_sources(profile: Optional[dict]) -> dict:
             enabled.append("jobspy")
         if _ats_enabled(raw, platforms):
             enabled.append("ats")
-        for name in ("hirehunt", "openroles", "jobdrop", "apify"):
+        for name in ("free_api", "keyed_api", "hirehunt", "openroles", "jobdrop"):
             config = engines[name]
             if config.get("enabled") and _required_fields_present(name, config):
                 enabled.append(name)
@@ -167,8 +219,14 @@ def _history_config(raw) -> dict:
 def _required_fields_present(name: str, config: dict) -> bool:
     if name == "openroles":
         return bool(config.get("companies"))
-    if name == "apify":
-        return bool(config.get("token"))
+    if name == "free_api":
+        return bool(config.get("providers"))
+    if name == "keyed_api":
+        # Naming at least one service is the requirement. The key is checked at
+        # validation, so a profile that asks for a service without its key stops
+        # before the sweep and names the variable, instead of reporting a quiet
+        # zero that looks like an empty job market.
+        return bool(config.get("providers"))
     return True
 
 

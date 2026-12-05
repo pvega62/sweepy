@@ -7,6 +7,8 @@ __pycache__/
 .venv/
 venv/
 
+STATUS.md
+
 # Packaging artifacts
 *.egg-info/
 build/
@@ -21,13 +23,30 @@ coverage.xml
 # Sweepy output
 results/
 
+# Radius-search geo bundle (rebuild with tools/fetch_geo_data.py). The country
+# table and the city bundle ship because a radius must work on a fresh clone:
+# without cities.csv every radius outside the United States silently collapsed
+# to the one city named. The US ZIP table stays out; the American path has a
+# fallback and 1.6 MB does not need to travel.
+data/geo/*
+!data/geo/countries.json
+!data/geo/cities.csv
+
+# Board resolution negative cache
+.cache/
+
+# Generated prune diffs from tools/prune_ats_boards.py
+data/sources/*.pruned.txt
+
 # Debug logs
 logs/
 
-# User-specific profiles (only the template and the documented example are tracked)
+# User-specific profiles (only the template and the documented examples are tracked)
 profiles/*.yaml
 !profiles/template_custom.yaml
 !profiles/paralegal_nyc.yaml
+!profiles/warehouse_ops.yaml
+!profiles/london.yaml
 profiles/.last_profile
 
 

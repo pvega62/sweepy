@@ -1,4 +1,22 @@
-from engine.enrich import NO_CONCERNS, enrich_jobs, get_tracks, route_track
+from engine.enrich import NO_CONCERNS, _strip_html, enrich_jobs, get_tracks, route_track
+
+
+def test_strip_html_drops_inline_script_and_style():
+    html = (
+        "<html><head><script>var tracking = 1;</script>"
+        "<style>.posting { color: red }</style></head>"
+        "<body><p>Write the docs.</p><noscript>Enable JS</noscript></body></html>"
+    )
+
+    text = _strip_html(html)
+
+    assert text == "Write the docs."
+
+
+def test_strip_html_drops_an_unclosed_script_block():
+    html = "<p>Real text.</p><script>var unfinished = true;"
+
+    assert _strip_html(html) == "Real text."
 
 
 def _job(**overrides):

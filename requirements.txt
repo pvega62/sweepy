@@ -22,7 +22,7 @@ pandas==2.2.3
 mcp==1.30.0
 anyio==4.12.1
 
-# Optional job engines (hirehunt, openroles, apify) install with the pyproject
+# Optional job engines (hirehunt, openroles, jobdrop) install with the pyproject
 # extras or the engine installer. Nothing here needs a second install command:
 #   pip install -e ".[all-engines]"      # one resolution, all compatible engines
 #   sweepy --install-engines all         # same set, one at a time

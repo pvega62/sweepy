@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 import logging.handlers
 import os
+import threading
 from datetime import datetime
 from typing import Optional
 
@@ -14,12 +16,12 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 def default_log_dir() -> str:
-    return _DEFAULT_LOG_DIR
+    return os.environ.get("SWEEPY_LOG_DIR") or _DEFAULT_LOG_DIR
 
 
 def get_log_file(log_dir: Optional[str] = None) -> str:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    return os.path.join(log_dir or _DEFAULT_LOG_DIR, f"{_LOG_FILE_PREFIX}{timestamp}.log")
+    return os.path.join(log_dir or default_log_dir(), f"{_LOG_FILE_PREFIX}{timestamp}.log")
 
 
 def enable_debug_logging(log_dir: Optional[str] = None) -> str:
@@ -28,20 +30,22 @@ def enable_debug_logging(log_dir: Optional[str] = None) -> str:
     Idempotent for each log directory. Returns the resolved log file path.
     """
     root = logging.getLogger("sweepy")
-    log_directory = os.path.abspath(log_dir or _DEFAULT_LOG_DIR)
+    log_directory = os.path.abspath(log_dir or default_log_dir())
 
-    for handler in root.handlers:
+    for handler in list(root.handlers):
         if not isinstance(handler, logging.FileHandler):
             continue
         handler_path = os.path.abspath(getattr(handler, "baseFilename", ""))
         handler_name = os.path.basename(handler_path)
-        if (
-            os.path.dirname(handler_path) == log_directory
-            and handler_name.startswith(_LOG_FILE_PREFIX)
-            and handler_name.endswith(".log")
-        ):
+        if not (handler_name.startswith(_LOG_FILE_PREFIX) and handler_name.endswith(".log")):
+            continue
+        if os.path.dirname(handler_path) == log_directory:
             root.setLevel(logging.DEBUG)
             return handler_path
+        # A stale sweepy handler from another directory would keep collecting
+        # this process's log lines. Keep exactly one.
+        root.removeHandler(handler)
+        handler.close()
 
     log_file = os.path.abspath(get_log_file(log_directory))
     os.makedirs(os.path.dirname(log_file), exist_ok=True)
@@ -56,7 +60,7 @@ def enable_debug_logging(log_dir: Optional[str] = None) -> str:
 
 def recent_log_lines(log_dir: Optional[str] = None, lines: int = 50) -> list:
     """Return trailing entries from the newest debug log ([] when absent)."""
-    directory = log_dir or _DEFAULT_LOG_DIR
+    directory = log_dir or default_log_dir()
     if not os.path.isdir(directory):
         return []
     paths = [
@@ -71,3 +75,98 @@ def recent_log_lines(log_dir: Optional[str] = None, lines: int = 50) -> list:
     path = max(paths, key=lambda p: (os.path.getmtime(p), os.path.basename(p)))
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         return f.readlines()[-lines:]
+
+
+def prune_logs(keep: int = 40, log_dir: Optional[str] = None) -> int:
+    """Delete the oldest ``sweepy_*.log`` files beyond ``keep``."""
+    directory = log_dir or default_log_dir()
+    if not os.path.isdir(directory):
+        return 0
+    paths = [
+        os.path.join(directory, name)
+        for name in os.listdir(directory)
+        if name.startswith(_LOG_FILE_PREFIX) and name.endswith(".log")
+    ]
+    if len(paths) <= keep:
+        return 0
+    paths.sort(key=lambda p: (os.path.getmtime(p), os.path.basename(p)))
+    removed = 0
+    for path in paths[: len(paths) - keep]:
+        try:
+            os.remove(path)
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def current_log_path() -> Optional[str]:
+    """Path of the debug file this process is writing, or ``None`` when logging is off."""
+    for handler in logging.getLogger("sweepy").handlers:
+        if not isinstance(handler, logging.FileHandler):
+            continue
+        path = os.path.abspath(getattr(handler, "baseFilename", ""))
+        name = os.path.basename(path)
+        if name.startswith(_LOG_FILE_PREFIX) and name.endswith(".log"):
+            return path
+    return None
+
+
+def log_hint_for_user() -> str:
+    """One closing line telling the user where the detail lives."""
+    path = current_log_path()
+    if path:
+        return f"Log: {path} (DEBUG detail)"
+    return (
+        "No sweep log was written. Run again with --debug "
+        "(or set SWEEPY_DEBUG=1) to capture per-source detail."
+    )
+
+
+class IssueCounter(logging.Handler):
+    """Counts WARNING and ERROR records for the closing summary."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.warnings = 0
+        self.errors = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.levelno >= logging.ERROR:
+            self.errors += 1
+        else:
+            self.warnings += 1
+
+
+_issues = threading.local()
+
+
+@contextlib.contextmanager
+def count_issues():
+    """Collect a warning/error tally for the sweep running in this thread."""
+    counter = IssueCounter()
+    logger = logging.getLogger("sweepy")
+    logger.addHandler(counter)
+    previous = getattr(_issues, "counter", None)
+    _issues.counter = counter
+    try:
+        yield counter
+    finally:
+        logger.removeHandler(counter)
+        _issues.counter = previous
+
+
+def issue_summary() -> str:
+    """Describe the warnings and errors the current sweep logged, or ``""``."""
+    counter = getattr(_issues, "counter", None)
+    if counter is None or not (counter.warnings or counter.errors):
+        return ""
+    parts = []
+    if counter.warnings:
+        plural = "s" if counter.warnings != 1 else ""
+        parts.append(f"{counter.warnings} warning{plural}")
+    if counter.errors:
+        plural = "s" if counter.errors != 1 else ""
+        parts.append(f"{counter.errors} error{plural}")
+    tail = "the sweep finished" if not counter.errors else "see the log for the traceback"
+    return f"{' and '.join(parts)} logged; {tail}"

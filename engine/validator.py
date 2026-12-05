@@ -2,14 +2,61 @@ from __future__ import annotations
 
 import concurrent.futures
 import logging
-from typing import Callable, List, Optional, Tuple
+import threading
+from contextlib import contextmanager
+from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
 
 log = logging.getLogger("sweepy.engine.validator")
 
-_MAX_WORKERS = 10
+# A sweep holds a few hundred links, and each check is one small request, so a
+# wider pool finishes in seconds instead of a minute. The per-domain caps below
+# keep one host from absorbing the whole pool.
+_MAX_WORKERS = 24
+
+# Hosts that throttle or challenge a burst keep a small slice of the pool. A cap
+# is a courtesy, not a bypass: it tells these sites we send a handful of requests
+# at a time.
+_DOMAIN_CAPS: Dict[str, int] = {"linkedin.com": 4, "indeed.com": 4, "glassdoor.com": 3}
+
+_DOMAIN_SEMAPHORES: Dict[str, threading.Semaphore] = {}
+_SEMAPHORE_LOCK = threading.Lock()
+
+
+def _domain_key(url: str) -> Optional[str]:
+    """Return the capped host this URL belongs to, if any."""
+    domain = urlparse(url).netloc.lower()
+    for key in _DOMAIN_CAPS:
+        if key in domain:
+            return key
+    return None
+
+
+def _semaphore_for(key: str) -> threading.Semaphore:
+    with _SEMAPHORE_LOCK:
+        semaphore = _DOMAIN_SEMAPHORES.get(key)
+        if semaphore is None:
+            semaphore = threading.Semaphore(_DOMAIN_CAPS[key])
+            _DOMAIN_SEMAPHORES[key] = semaphore
+        return semaphore
+
+
+@contextmanager
+def domain_guard(url: str):
+    """Hold the host's share of a request pool while one request runs.
+
+    An uncapped host yields immediately. Callers that fetch many URLs at once
+    share this table, so LinkedIn sees the same small burst from the validator
+    and from the posting-text fetcher.
+    """
+    key = _domain_key(url)
+    if key is None:
+        yield
+        return
+    with _semaphore_for(key):
+        yield
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
@@ -130,13 +177,15 @@ def _classify_job(job: dict) -> Tuple[dict, str, str]:
     url = job.get("url")
     if not url:
         return job, "dead", "missing url"
-    state, reason = _classify(url)
+    with domain_guard(url):
+        state, reason = _classify(url)
     return job, state, reason
 
 
 def filter_valid_jobs(
     jobs: list,
     progress: Optional[Callable[[int, int, str], None]] = None,
+    removed: Optional[List[dict]] = None,
 ) -> Tuple[list, int]:
     """
     Take a list of job dictionaries and return only those with valid URLs,
@@ -166,5 +215,15 @@ def filter_valid_jobs(
             log.info("Keeping unverified (%s): %s", reason, job.get("url"))
         else:
             expired_count += 1
+            log.info("Removed dead posting (%s): %s", reason, job.get("url"))
+            if removed is not None:
+                removed.append(
+                    {
+                        "url": job.get("url") or "",
+                        "title": job.get("title") or "",
+                        "company": job.get("company") or "",
+                        "reason": reason,
+                    }
+                )
 
     return valid_jobs, expired_count

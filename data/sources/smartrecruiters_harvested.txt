@@ -1,0 +1,3 @@
+# Auto-harvested smartrecruiters slugs (separate from curated seeds).
+# Lines starting with '#' are ignored.
+lyra

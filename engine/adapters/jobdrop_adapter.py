@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import pandas as pd
 
-from engine.adapters.base import DEFAULT_USER_AGENT, ScraperAdapter, supported_kwargs
+from engine.adapters.base import (
+    DEFAULT_USER_AGENT,
+    ScraperAdapter,
+    shared_proxies,
+    supported_kwargs,
+)
 from engine.engine_defaults import DEFAULT_JOBDROP_SITES
 
 
@@ -30,12 +35,19 @@ class JobDropAdapter(ScraperAdapter):
         return cfg
 
     def scrape(self, query: dict, config: dict) -> pd.DataFrame:
+        # One merged call on purpose. jobdrop shares a browser/session across the
+        # boards a call touches, so calling scrape_jobs() per board in parallel
+        # starves every call: a measured A/B gave 8 rows versus 137 rows for the
+        # merged call at the same wall-clock. Board count, not call count, is the
+        # knob that controls runtime here.
         self.require_library()
         from jobdrop import scrape_jobs
 
         cfg = self.preflight(config)
         sites = list(query.get("sites") or cfg["sites"])
         fetch_descriptions = bool(cfg.get("fetch_descriptions", True))
+        # A profile list wins; otherwise the endpoint list shared with jobspy.
+        proxies = self.split_proxies(cfg.get("proxies")) or shared_proxies()
 
         kwargs = {
             "site_name": sites,
@@ -46,7 +58,7 @@ class JobDropAdapter(ScraperAdapter):
             "is_remote": query.get("remote_only", False),
             "country_indeed": query.get("country_indeed", "usa"),
             "user_agent": cfg.get("user_agent") or DEFAULT_USER_AGENT,
-            "proxies": self.split_proxies(cfg.get("proxies")),
+            "proxies": proxies,
             "headless": cfg.get("headless", True),
             "linkedin_fetch_description": fetch_descriptions and "linkedin" in sites,
             "fetch_description": fetch_descriptions,

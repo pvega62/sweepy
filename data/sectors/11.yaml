@@ -1,0 +1,87 @@
+# 11 — Management
+# General and operations management across industries. The group where "manager"
+# alone is meaningless, so the excludes do most of the work.
+sector: "11"
+name: Management
+soc_group: "11-0000"
+coverage: high
+
+titles:
+  - general manager
+  - operations manager
+  - project manager
+  - program manager
+  - branch manager
+  - district manager
+  - store manager
+  - plant manager
+
+aliases:
+  "general manager":
+    - gm
+    - managing director
+    - site general manager
+    - business unit manager
+  "operations manager":
+    - operations supervisor
+    - director of operations
+    - operations lead
+    - business operations manager
+    - service operations manager
+  "project manager":
+    - senior project manager
+    - technical project manager
+    - construction project manager
+    - project coordinator
+    - pmo analyst
+  "program manager":
+    - senior program manager
+    - program director
+    - portfolio manager
+    - program coordinator
+  "branch manager":
+    - branch supervisor
+    - branch director
+    - location manager
+    - office director
+  "district manager":
+    - area manager
+    - regional manager
+    - multi-unit manager
+    - district supervisor
+  "store manager":
+    - retail store manager
+    - assistant store manager
+    - store director
+    - shop manager
+  "plant manager":
+    - manufacturing manager
+    - production manager
+    - plant superintendent
+    - factory manager
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - sales associate
+  - warehouse associate
+  - delivery driver
+  - administrative assistant
+
+credentials:
+  common:
+    - P&L
+    - budget management
+    - Lean
+    - Six Sigma
+    - bilingual Spanish
+
+shifts:
+  - 1st shift
+  - weekend
+  - on-call
+
+notes: >
+  The widest group and the one most likely to need exclusions. A management
+  search that returns property managers and account managers reads as noise,
+  which is why those titles are excluded here and claimed by 41 instead.

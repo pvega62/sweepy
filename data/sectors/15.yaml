@@ -1,0 +1,140 @@
+# 15 — Computer and Mathematical
+# The group the existing tech seeds already serve, made explicit so a mixed
+# selection behaves predictably.
+sector: "15"
+name: Computer and Mathematical
+soc_group: "15-0000"
+coverage: high
+
+titles:
+  - software engineer
+  - software developer
+  - data analyst
+  - data scientist
+  - systems administrator
+  - devops engineer
+  - qa engineer
+  - machine learning engineer
+  - database administrator
+
+aliases:
+  "software engineer":
+    - software development engineer
+    - full stack engineer
+    - backend engineer
+    - frontend engineer
+    - mobile engineer
+    - application developer
+    - web developer
+    - programmer
+    - senior software engineer
+  "software developer":
+    - applications developer
+    - software architect
+    - lead developer
+    - developer
+  "data analyst":
+    - business intelligence analyst
+    - bi analyst
+    - reporting analyst
+    - analytics analyst
+    - data analytics specialist
+  "data scientist":
+    - applied scientist
+    - machine learning scientist
+    - research scientist
+    - decision scientist
+  "systems administrator":
+    - sysadmin
+    - systems engineer
+    - it administrator
+    - infrastructure administrator
+    - network administrator
+  "devops engineer":
+    - site reliability engineer
+    - sre
+    - platform engineer
+    - cloud engineer
+    - infrastructure engineer
+  "qa engineer":
+    - quality assurance engineer
+    - test engineer
+    - sdet
+    - automation engineer
+    - qa analyst
+  "machine learning engineer":
+    - ml engineer
+    - ai engineer
+    - deep learning engineer
+    - mlops engineer
+  "database administrator":
+    - dba
+    - database engineer
+    - database developer
+
+locales:
+  es:
+    search:
+      "software engineer": [ingeniero de software]
+      "software developer": [desarrollador de software]
+      "data analyst": [analista de datos]
+    match:
+      "systems administrator": [administrador de sistemas]
+  fr:
+    search:
+      "software engineer": [ingénieur logiciel]
+      "software developer": [développeur logiciel]
+      "data analyst": [analyste de données]
+    match:
+      "systems administrator": [administrateur systèmes]
+  de:
+    search:
+      "software engineer": [Softwareentwickler]
+      "data analyst": [Datenanalyst]
+    match:
+      "systems administrator": [Systemadministrator]
+  pt:
+    search:
+      "software engineer": [engenheiro de software]
+      "software developer": [desenvolvedor de software]
+      "data analyst": [analista de dados]
+    match:
+      "systems administrator": [administrador de sistemas]
+  sv:
+    search:
+      "software engineer": [mjukvaruutvecklare]
+      "software developer": [systemutvecklare]
+      "data analyst": [dataanalytiker]
+    match:
+      "systems administrator": [systemadministratör]
+  nl:
+    search:
+      "software engineer": [software ontwikkelaar]
+      "data analyst": [data analist]
+    match:
+      "systems administrator": [systeembeheerder]
+
+exclude_titles:
+  - sales engineer
+  - field service engineer
+  - mechanical engineer
+  - civil engineer
+  - registered nurse
+
+credentials:
+  common:
+    - Python
+    - SQL
+    - AWS
+    - Kubernetes
+    - security clearance
+
+shifts:
+  - remote
+  - hybrid
+  - on-call
+
+notes: >
+  Well served by the existing Greenhouse and Ashby seeds. Included so a
+  multi-sector selection does not silently drop the roles the tool was built
+  for.

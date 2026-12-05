@@ -25,36 +25,55 @@ resume:
   - ["docketing", "case calendaring"]
   - ["legal assistant", "legal secretary"]
   - ["contract review", "contract analysis", "agreement review"]
-platforms:
-  greenhouse: true
-  ashby: true
-  lever: true
-  workable: true
-  aggregators: false
-  custom:
-  - name: SmartRecruiters
-    domain: smartrecruiters.com
-    enabled: true
-  - name: Breezy HR
-    domain: breezy.hr
-    enabled: true
+# Legal employers publish on their own boards, not on the technology seeds. This
+# profile names the firms and legal vendors it verified, and leaves every other
+# seed reader off so a sweep never pays for software or retail postings.
 sources:
+  enabled: [jobspy, ats]
   jobspy:
-    linkedin: true
-    indeed: true
-    glassdoor: true
-    zip_recruiter: true
+    sites: [linkedin, indeed, glassdoor, zip_recruiter]
+  # Relativity and Rocket Lawyer are the two legal employers in the greenhouse
+  # seeds. Both hire paralegals and litigation support staff.
+  greenhouse:
+    enabled: true
+    boards: [relativity, rocketlawyer]
   ashby:
     orgs:
     - crosby
     - normlaw
     - hargrove-firm
     - lawhive
+    - legora
+    - harvey
   workable:
     slugs:
     - shegerianand-associates-1
     - harper-james
     - legalvision
+    - mangonelawfirm
+    - valiente-mott-injury-attorneys-1
+  lever:
+    enabled: false
+  # Skadden is the one law firm whose Workday board answered, with 83 postings
+  # measured on 2026-12-02. The other 15 firms in the candidate batch refused.
+  workday:
+    enabled: true
+    boards:
+    - skadden.wd5/skadden_Careers
+    pages: 3
+    max_details: 15
+  smartrecruiters:
+    enabled: false
+  personio:
+    enabled: false
+  recruitee:
+    enabled: false
+  rippling:
+    enabled: false
+  computrabajo:
+    enabled: false
+  locale_boards:
+    enabled: false
   builtinnyc:
     enabled: true
     categories:

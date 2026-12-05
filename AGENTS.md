@@ -287,6 +287,7 @@ If the user doesn't have a profile, ask for:
 - Target job titles
 - Location preference (remote, hybrid, or specific city)
 - Path to their résumé PDF or DOCX file
+- A postal code and a search radius, when the user wants the towns around the city as well. Both stay optional: a postal code from any country works, and one the local table does not hold (`tools/fetch_geo_data.py --postal <CC>`) falls back to the city radius.
 - An online portfolio URL, or a local PDF, DOCX, Markdown, text, or HTML portfolio file
 - Any salary floor or must-have skill keywords
 

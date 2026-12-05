@@ -1,0 +1,89 @@
+# 23 — Legal
+# The group with a shipped example profile already (profiles/paralegal_nyc.yaml).
+sector: "23"
+name: Legal
+soc_group: "23-0000"
+coverage: low
+
+titles:
+  - paralegal
+  - legal assistant
+  - litigation paralegal
+  - legal secretary
+  - law clerk
+  - associate attorney
+  - contract administrator
+
+aliases:
+  "paralegal":
+    - litigation paralegal
+    - corporate paralegal
+    - real estate paralegal
+    - family law paralegal
+    - personal injury paralegal
+    - senior paralegal
+    - paralegal specialist
+  "legal assistant":
+    - legal administrative assistant
+    - legal secretary
+    - legal coordinator
+    - law office assistant
+  "litigation paralegal":
+    - trial paralegal
+    - litigation support specialist
+    - litigation assistant
+  "legal secretary":
+    - legal practice assistant
+    - legal administrative assistant
+    - secretary
+  "law clerk":
+    - judicial law clerk
+    - judicial clerk
+    - court clerk
+  "associate attorney":
+    - attorney
+    - staff attorney
+    - litigation associate
+    - senior associate attorney
+  "contract administrator":
+    - contract specialist
+    - contracts manager
+    - contract analyst
+    - contract coordinator
+
+# Local titles. Britain qualifies lawyers differently: a "solicitor" and a
+# "chartered legal executive" do the work an American "associate attorney"
+# does, and "litigation executive" is the local paralegal title.
+locales:
+  en-GB:
+    search:
+      "associate attorney": [solicitor, associate solicitor, trainee solicitor]
+      "litigation paralegal": [litigation executive]
+      "contract administrator": [contracts officer]
+    match:
+      "paralegal": [chartered legal executive]
+      "law clerk": [legal trainee]
+
+exclude_titles:
+  - legal recruiter
+  - software engineer
+  - registered nurse
+  - sales associate
+
+credentials:
+  common:
+    - JD
+    - bar admission
+    - paralegal certificate
+    - Westlaw
+    - LexisNexis
+    - e-discovery
+
+shifts:
+  - 1st shift
+  - hybrid
+
+notes: >
+  Low coverage. Law firms hire through word of mouth, lateral moves, and
+  recruiters, and the large firms that do publish use Workday or iCIMS more
+  often than the open platforms. Public legal work sits in NEOGOV.

@@ -3,6 +3,9 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
+import os
+import re
+import threading
 from abc import ABC, abstractmethod
 from typing import List, Optional
 
@@ -13,8 +16,21 @@ log = logging.getLogger("sweepy.engine.adapters")
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/120.0.0.0 Safari/537.36"
+    "Chrome/131.0.0.0 Safari/537.36"
 )
+
+SHARED_PROXY_ENV = "SWEEPY_PROXIES"
+
+
+def shared_proxies() -> List[str]:
+    """Read one proxy list for every engine that can use a proxy.
+
+    ``SWEEPY_PROXIES`` takes a comma-, semicolon-, or newline-separated list.
+    An engine's own profile or environment setting wins over this fallback, so
+    a single endpoint list still covers both engines without repeating itself.
+    """
+    raw = os.environ.get(SHARED_PROXY_ENV) or ""
+    return [item.strip() for item in re.split(r"[,;\n]", raw) if item.strip()]
 
 
 def supported_kwargs(func, kwargs: dict) -> dict:
@@ -107,3 +123,26 @@ class ScraperAdapter(ABC):
 
     def split_proxies(self, proxies: Optional[List[str]]) -> List[str]:
         return [p.strip() for p in (proxies or []) if str(p).strip()]
+
+    # -- partial-failure reporting -------------------------------------------
+    # A multi-board engine can succeed overall while individual boards are refused.
+    # Those boards must not vanish behind a healthy-looking total, so the adapter
+    # records them here and the orchestrator lifts them into ``skipped``.
+    def __init__(self) -> None:
+        self._issue_store = threading.local()
+
+    def record_issue(self, target: str, reason: str) -> None:
+        """Note that ``target`` (a board, site, or feed) returned nothing useful."""
+        bucket = getattr(self._issue_store, "items", None)
+        if bucket is None:
+            bucket = []
+            self._issue_store.items = bucket
+        bucket.append({"target": str(target), "reason": str(reason)})
+
+    def drain_issues(self) -> List[dict]:
+        """Return and clear the issues recorded by the current thread."""
+        bucket = getattr(self._issue_store, "items", None)
+        if not bucket:
+            return []
+        self._issue_store.items = []
+        return list(bucket)

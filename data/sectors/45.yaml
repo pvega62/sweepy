@@ -1,0 +1,92 @@
+# 45 — Farming, Fishing, and Forestry
+sector: "45"
+name: Farming, Fishing, and Forestry
+soc_group: "45-0000"
+coverage: low
+
+titles:
+  - farm worker
+  - agricultural technician
+  - greenhouse worker
+  - ranch hand
+  - forestry technician
+  - logging equipment operator
+  - fishing deckhand
+  - farm manager
+
+aliases:
+  "farm worker":
+    - farm laborer
+    - agricultural worker
+    - field worker
+    - farm hand
+    - crop worker
+  "agricultural technician":
+    - ag technician
+    - agricultural specialist
+    - crop technician
+    - soil technician
+  "greenhouse worker":
+    - nursery worker
+    - greenhouse technician
+    - nursery associate
+    - horticulture technician
+  "ranch hand":
+    - ranch worker
+    - livestock worker
+    - cattle hand
+    - herd manager
+  "forestry technician":
+    - forestry aide
+    - forest technician
+    - timber technician
+    - wildland technician
+  "logging equipment operator":
+    - logging operator
+    - timber harvester
+    - forestry equipment operator
+    - sawyer
+  "fishing deckhand":
+    - deck hand
+    - commercial fisherman
+    - fishing crew
+  "farm manager":
+    - farm operations manager
+    - agricultural manager
+    - production farm manager
+
+# Local titles. Britain hires a "farmhand" and a "stockman", and a nursery grows
+# plants under glass rather than in a greenhouse.
+locales:
+  en-GB:
+    search:
+      "farm worker": [farmhand, agricultural worker, general farm worker]
+      "ranch hand": [stockman, livestock worker]
+      "greenhouse worker": [nursery worker, horticultural worker]
+      "forestry technician": [forestry worker, arborist]
+      "logging equipment operator": [harvester operator]
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - warehouse associate
+  - delivery driver
+
+credentials:
+  common:
+    - driver's license
+    - pesticide applicator license
+    - CDL
+    - bilingual Spanish
+
+shifts:
+  - early morning
+  - seasonal
+  - weekend
+  - harvest
+
+notes: >
+  Low coverage by design. Farm and fishery hiring runs through crews, labor
+  contractors, and state workforce offices, and much of it is seasonal work
+  that never reaches a job board. Treat a short list here as the shape of the
+  market, not a bug.

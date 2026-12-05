@@ -62,6 +62,9 @@ def test_newly_installed_engine_lands_in_the_profile(tmp_path, monkeypatch):
         config._ENGINE_PROMPTS, "jobspy", lambda current: current
     )
     monkeypatch.setitem(
+        config._ENGINE_PROMPTS, "ats", lambda current: current
+    )
+    monkeypatch.setitem(
         config._ENGINE_PROMPTS,
         "jobdrop",
         lambda current: {"sites": ["wellfound"], "headless": True, "proxies": []},

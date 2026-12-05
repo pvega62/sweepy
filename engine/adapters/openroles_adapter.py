@@ -28,6 +28,16 @@ def _row(job: Any) -> dict:
     return data
 
 
+def _targets(companies: List[str], ats_list: List[str]):
+    """One ``ats:token`` per board. A bare slug is tried on every named ATS."""
+    for entry in companies:
+        if ":" in entry:
+            yield entry
+        else:
+            for ats in ats_list:
+                yield f"{ats}:{entry}"
+
+
 class OpenRolesAdapter(ScraperAdapter):
     name = "openroles"
     library = "openroles"
@@ -57,20 +67,18 @@ class OpenRolesAdapter(ScraperAdapter):
 
         cfg = self.preflight(config)
         rows: List[dict] = []
-        for ats in cfg["ats"]:
-            for company in cfg["companies"]:
-                board = f"{ats}:{company}"
-                kwargs = {
-                    "query": query.get("keywords"),
-                    "location": query.get("location") or None,
-                }
-                try:
-                    jobs = openroles.fetch(board, **supported_kwargs(openroles.fetch, kwargs))
-                except Exception as exc:  # one unreadable board must not stop the rest
-                    log.warning("openroles board %s failed: %s", board, exc)
-                    continue
-                for job in jobs or []:
-                    row = _row(job)
-                    row.setdefault("board", board)
-                    rows.append(row)
+        for board in _targets(cfg["companies"], cfg["ats"]):
+            kwargs = {
+                "query": query.get("keywords"),
+                "location": query.get("location") or None,
+            }
+            try:
+                jobs = openroles.fetch(board, **supported_kwargs(openroles.fetch, kwargs))
+            except Exception as exc:  # one unreadable board must not stop the rest
+                log.debug("openroles board %s failed: %s", board, exc)
+                continue
+            for job in jobs or []:
+                row = _row(job)
+                row.setdefault("board", board)
+                rows.append(row)
         return pd.DataFrame(rows)

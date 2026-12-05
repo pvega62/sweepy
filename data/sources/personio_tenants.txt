@@ -1,0 +1,20 @@
+# Personio tenants (one per line). Lines starting with '#' are ignored, and so
+# is anything after a '#' on a line.
+# Fetch endpoint: https://{tenant}.jobs.personio.de/xml?language=en
+# To extend, copy the subdomain from the company's Personio careers URL.
+#
+# End every line with the tenant's country. Sweepy reads only the tenants that
+# match the profile's country, so a Lagos search no longer spends three requests
+# on German boards and then drops every row. A country with no line here gets a
+# log line naming the gap instead of a quiet zero.
+#
+# Every tenant below answered on 2026-12-01.
+#
+# Some tenants publish an empty jobDescriptions block. For those, the keyword
+# list from the feed becomes the body, which still names the tools and duties.
+westwing       # 63 positions, full text, DE
+1komma5grad    # 351 positions, 40 with full text, DE
+thermondo      # 207 positions, keyword text only, DE
+clark          # 4 positions, DE
+personio       # 11 positions, DE
+wandelbots     # 9 positions, DE

@@ -55,6 +55,10 @@ _CUE_RE = re.compile(
 )
 
 _TAG_RE = re.compile(r"<[^>]+>")
+# A fetched page carries its JavaScript inline. Script and style bodies are never
+# posting text, and leaving them in hands the scorer a wall of code tokens.
+_SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1\s*>")
+_UNCLOSED_SCRIPT_RE = re.compile(r"(?is)<(script|style|noscript)\b[^>]*>.*$")
 _BLOCK_TAG_RE = re.compile(
     r"(?i)</?(?:p|div|br|li|ul|ol|tr|td|blockquote|h[1-6]|section|article)\b[^>]*>"
 )
@@ -114,6 +118,8 @@ def _strip_html(text: str) -> str:
     decoded tags survive as literal text.
     """
     text = text or ""
+    text = _SCRIPT_STYLE_RE.sub(" ", text)
+    text = _UNCLOSED_SCRIPT_RE.sub(" ", text)
     for _ in range(2):
         unescaped = html.unescape(text)
         if unescaped == text:

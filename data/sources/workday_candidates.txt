@@ -1,0 +1,337 @@
+# Workday employer candidates for tools/probe_workday_seeds.py.
+#
+# Workday publishes no directory, so the only way to find a board is to try the
+# employer's slug against the hosts and site names in the probe. Roughly one
+# guess in ten answers; that is the cost of guessing tenants, and it is why no
+# line reaches data/sources/workday_boards.txt without a verified posting count.
+#
+# Format: token | employer label | sector
+# Add an employer, run the probe, and the seed list grows. Never hand-write a
+# board line: a guessed slug sends a request to someone else's careers site.
+
+
+# retail
+autozone | AutoZone | retail
+bathandbodyworks | Bath & Body Works | retail
+bestbuy | Best Buy | retail
+burlington | Burlington Stores | retail
+dollargeneral | Dollar General | retail
+dollartree | Dollar Tree | retail
+gapinc | Gap Inc. | retail
+homedepot | Home Depot | retail
+kohls | Kohl's | retail
+lowes | Lowe's | retail
+macys | Macy's | retail
+nordstrom | Nordstrom | retail
+oreillyauto | O'Reilly Auto Parts | retail
+petco | Petco | retail
+petsmart | PetSmart | retail
+sephora | Sephora | retail
+target | Target | retail
+tjx | TJX Companies | retail
+ulta | Ulta Beauty | retail
+walmart | Walmart | retail
+
+# food
+chipotle | Chipotle | food
+darden | Darden Restaurants | food
+starbucks | Starbucks | food
+
+# hospitality
+caesars | Caesars Entertainment | hospitality
+hilton | Hilton | hospitality
+hyatt | Hyatt | hospitality
+ihg | IHG Hotels | hospitality
+marriott | Marriott | hospitality
+mgmresorts | MGM Resorts | hospitality
+
+# grocery
+albertsons | Albertsons | grocery
+kroger | Kroger | grocery
+performancefoodgroup | Performance Food Group | grocery
+publix | Publix | grocery
+sprouts | Sprouts Farmers Market | grocery
+sysco | Sysco | grocery
+usfoods | US Foods | grocery
+wholefoods | Whole Foods | grocery
+
+# logistics
+chrobinson | C.H. Robinson | logistics
+csl | CSL Plasma | logistics
+dhl | DHL | logistics
+fedex | FedEx | logistics
+geodis | GEODIS | logistics
+lineage | Lineage Logistics | logistics
+maersk | Maersk | logistics
+penske | Penske | logistics
+ryder | Ryder | logistics
+ups | UPS | logistics
+xpo | XPO | logistics
+
+# transport
+americanairlines | American Airlines | transport
+amtrak | Amtrak | transport
+csx | CSX | transport
+delta | Delta Air Lines | transport
+jetblue | JetBlue | transport
+nscorp | Norfolk Southern | transport
+southwest | Southwest Airlines | transport
+unionpacific | Union Pacific | transport
+united | United Airlines | transport
+
+# healthcare
+ascension | Ascension | healthcare
+bannerhealth | Banner Health | healthcare
+brookdale | Brookdale Senior Living | healthcare
+cigna | Cigna | healthcare
+clevelandclinic | Cleveland Clinic | healthcare
+cvshealth | CVS Health | healthcare
+davita | DaVita | healthcare
+duke | Duke Health | healthcare
+elevancehealth | Elevance Health | healthcare
+hcahealthcare | HCA Healthcare | healthcare
+humana | Humana | healthcare
+johnshopkins | Johns Hopkins | healthcare
+kaiserpermanente | Kaiser Permanente | healthcare
+kindred | Kindred Healthcare | healthcare
+labcorp | Labcorp | healthcare
+mayoclinic | Mayo Clinic | healthcare
+mountsinai | Mount Sinai | healthcare
+nyulangone | NYU Langone | healthcare
+providence | Providence | healthcare
+questdiagnostics | Quest Diagnostics | healthcare
+sutterhealth | Sutter Health | healthcare
+tenethealth | Tenet Health | healthcare
+unchealth | UNC Health | healthcare
+walgreens | Walgreens | healthcare
+welltower | Welltower | healthcare
+
+# finance
+americanexpress | American Express | finance
+bankofamerica | Bank of America | finance
+blackrock | BlackRock | finance
+citi | Citi | finance
+discover | Discover | finance
+fidelity | Fidelity Investments | finance
+goldmansachs | Goldman Sachs | finance
+jpmc | JPMorgan Chase | finance
+jpmorganchase | JPMorgan Chase | finance
+morganstanley | Morgan Stanley | finance
+northerntrust | Northern Trust | finance
+pnc | PNC | finance
+schwab | Charles Schwab | finance
+statestreet | State Street | finance
+truist | Truist | finance
+usbank | U.S. Bank | finance
+vanguard | Vanguard | finance
+wellsfargo | Wells Fargo | finance
+
+# insurance
+aig | AIG | insurance
+allstate | Allstate | insurance
+hartford | The Hartford | insurance
+libertymutual | Liberty Mutual | insurance
+metlife | MetLife | insurance
+progressive | Progressive | insurance
+prudential | Prudential | insurance
+statefarm | State Farm | insurance
+travelers | Travelers | insurance
+
+# manufacturing
+3m | 3M | manufacturing
+bae | BAE Systems | manufacturing
+boeing | Boeing | manufacturing
+caterpillar | Caterpillar | manufacturing
+cocacola | Coca-Cola | manufacturing
+cummins | Cummins | manufacturing
+deere | John Deere | manufacturing
+dow | Dow | manufacturing
+dupont | DuPont | manufacturing
+emerson | Emerson | manufacturing
+ford | Ford | manufacturing
+ge | GE Aerospace | manufacturing
+generaldynamics | General Dynamics | manufacturing
+generalmills | General Mills | manufacturing
+generalmotors | General Motors | manufacturing
+hii | Huntington Ingalls | manufacturing
+honeywell | Honeywell | manufacturing
+kohler | Kohler | manufacturing
+kraftheinz | Kraft Heinz | manufacturing
+lmco | Lockheed Martin | manufacturing
+mondelez | Mondelez | manufacturing
+nestle | Nestle USA | manufacturing
+northropgrumman | Northrop Grumman | manufacturing
+pepsico | PepsiCo | manufacturing
+ppg | PPG | manufacturing
+rtx | RTX | manufacturing
+smithfield | Smithfield Foods | manufacturing
+stellantis | Stellantis | manufacturing
+tysonfoods | Tyson Foods | manufacturing
+whirlpool | Whirlpool | manufacturing
+
+# energy
+aep | American Electric Power | energy
+chevron | Chevron | energy
+conocophillips | ConocoPhillips | energy
+dominion | Dominion Energy | energy
+dukeenergy | Duke Energy | energy
+exxonmobil | ExxonMobil | energy
+nextera | NextEra Energy | energy
+
+# tech
+adobe | Adobe | tech
+cisco | Cisco | tech
+crowdstrike | CrowdStrike | tech
+dell | Dell | tech
+fortinet | Fortinet | tech
+hpe | HPE | tech
+intel | Intel | tech
+nvidia | NVIDIA | tech
+paloaltonetworks | Palo Alto Networks | tech
+paypal | PayPal | tech
+salesforce | Salesforce | tech
+servicenow | ServiceNow | tech
+splunk | Splunk | tech
+vmware | VMware | tech
+vmwareinc | VMware | tech
+workday | Workday | tech
+
+# telecom
+att | AT&T | telecom
+charter | Charter Communications | telecom
+comcast | Comcast | telecom
+lumen | Lumen | telecom
+tmobile | T-Mobile | telecom
+verizon | Verizon | telecom
+
+# education
+bu | Boston University | education
+columbia | Columbia University | education
+emory | Emory | education
+gatech | Georgia Tech | education
+iu | Indiana University | education
+northwestern | Northwestern | education
+nyu | NYU | education
+osu | Ohio State | education
+psu | Penn State | education
+rice | Rice University | education
+stanford | Stanford | education
+uchicago | University of Chicago | education
+ucla | UCLA | education
+ucsd | UC San Diego | education
+umd | University of Maryland | education
+umn | University of Minnesota | education
+vanderbilt | Vanderbilt | education
+wisc | University of Wisconsin | education
+yale | Yale | education
+
+# public
+cityofchicago | City of Chicago | public
+lacity | City of Los Angeles | public
+nyc | City of New York | public
+stateofco | State of Colorado | public
+stateofmn | State of Minnesota | public
+stateofwa | State of Washington | public
+
+# public universities
+# Most American local government hires through NEOGOV, not Workday. Public
+# higher education and public health systems are the parts of the public sector
+# that do run Workday, so this batch aims there.
+arizona | University of Arizona | public
+arkansas | University of Arkansas | public
+asu | Arizona State University | public
+auburn | Auburn University | public
+buffalo | University at Buffalo | public
+clemson | Clemson University | public
+colorado | University of Colorado | public
+csu | Colorado State University | public
+fsu | Florida State University | public
+hawaii | University of Hawaii | public
+illinois | University of Illinois | public
+iowa | University of Iowa | public
+iowastate | Iowa State University | public
+kentucky | University of Kentucky | public
+kstate | Kansas State University | public
+ku | University of Kansas | public
+louisville | University of Louisville | public
+lsu | Louisiana State University | public
+missouri | University of Missouri | public
+msu | Michigan State University | public
+ncsu | NC State University | public
+nebraska | University of Nebraska | public
+olemiss | University of Mississippi | public
+ohiou | Ohio University | public
+oregonstate | Oregon State University | public
+oregon | University of Oregon | public
+pitt | University of Pittsburgh | public
+purdue | Purdue University | public
+rutgers | Rutgers University | public
+stonybrook | Stony Brook University | public
+tamu | Texas A&M University | public
+temple | Temple University | public
+tennessee | University of Tennessee | public
+ttu | Texas Tech University | public
+ucf | University of Central Florida | public
+uconn | University of Connecticut | public
+udel | University of Delaware | public
+uga | University of Georgia | public
+umass | University of Massachusetts | public
+umich | University of Michigan | public
+unc | University of North Carolina | public
+usf | University of South Florida | public
+utah | University of Utah | public
+utexas | University of Texas at Austin | public
+uva | University of Virginia | public
+uw | University of Washington | public
+vt | Virginia Tech | public
+wsu | Washington State University | public
+
+# public health systems
+cookcountyhealth | Cook County Health | public
+denverhealth | Denver Health | public
+harrishealth | Harris Health System | public
+nychhc | NYC Health + Hospitals | public
+parkland | Parkland Health | public
+uchealth | UC Health | public
+
+# state and transit boards, unverified
+mass | Mass.gov | public
+stateofnc | State of North Carolina | public
+stateofny | State of New York | public
+wmata | Washington Metro | public
+
+# legal
+# Law firms run Workday far more often than the other ATS platforms, so this is
+# the only board reader that can reach them. Tokens follow the firm's careers
+# domain; the probe confirms the host and site name.
+kirkland | Kirkland & Ellis | legal
+lw | Latham & Watkins | legal
+skadden | Skadden, Arps | legal
+goodwin | Goodwin Procter | legal
+hoganlovells | Hogan Lovells | legal
+sidley | Sidley Austin | legal
+paulweiss | Paul, Weiss | legal
+akerman | Akerman | legal
+ballardspahr | Ballard Spahr | legal
+buchanan | Buchanan Ingersoll & Rooney | legal
+dykema | Dykema | legal
+foxrothschild | Fox Rothschild | legal
+huschblackwell | Husch Blackwell | legal
+lewisbrisbois | Lewis Brisbois | legal
+nelsonmullins | Nelson Mullins | legal
+ogletree | Ogletree Deakins | legal
+
+# staffing and recruiting
+# Agencies post the widest range of roles, so a lead here often fits a sector the
+# employer boards never cover.
+adeccogroup | Adecco Group | staffing
+aerotek | Aerotek | staffing
+allegisgroup | Allegis Group | staffing
+asgn | ASGN | staffing
+insightglobal | Insight Global | staffing
+kellyservices | Kelly Services | staffing
+kforce | Kforce | staffing
+manpowergroup | ManpowerGroup | staffing
+roberthalf | Robert Half | staffing
+teksystems | TEKsystems | staffing
+trueblue | TrueBlue | staffing

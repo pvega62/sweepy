@@ -9,6 +9,8 @@ from reportlab.lib.units import inch
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from engine.fonts import choose as choose_font
+
 
 def format_compensation(job: dict) -> str:
     min_amt = job.get("min_amount") or 0
@@ -80,7 +82,12 @@ def create_job_card(job: dict, rank: int, styles: dict) -> Table:
     ]))
     return card
 
-def build_pdf(jobs: list, output_path: str, profile_name: str) -> int:
+def build_pdf(jobs: list, output_path: str, profile_name: str, total: int | None = None) -> int:
+    """Render the legacy card list and return the page count.
+
+    ``total`` is the number of roles the sweep found. A caller that trimmed the
+    list states the full count, so a capped report never reads as the whole set.
+    """
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     temp_path = output_path + ".tmp.pdf"
 
@@ -94,14 +101,25 @@ def build_pdf(jobs: list, output_path: str, profile_name: str) -> int:
     )
 
     styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle('HeaderStyle', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=10, textColor=colors.HexColor("#111827"), spaceAfter=2))
-    styles.add(ParagraphStyle('BodyBold', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=9.5, textColor=colors.HexColor("#1F2937"), spaceAfter=1))
-    styles.add(ParagraphStyle('BodyStyle', parent=styles['Normal'], fontName='Helvetica', fontSize=8.5, textColor=colors.HexColor("#374151"), spaceAfter=1))
-    styles.add(ParagraphStyle('SmallStyle', parent=styles['Normal'], fontName='Helvetica', fontSize=8, textColor=colors.HexColor("#4B5563"), spaceAfter=1))
-    styles.add(ParagraphStyle('PlaybookStyle', parent=styles['Normal'], fontName='Helvetica-Oblique', fontSize=8, textColor=colors.HexColor("#1E40AF"), spaceAfter=2))
+    # A font that can draw the places and employers on the page. Helvetica
+    # silently drops anything outside Latin-1, so a Cyrillic or Chinese posting
+    # printed as gaps.
+    regular, bold, italic, _family = choose_font(
+        [profile_name]
+        + [
+            str(job.get(field) or "")
+            for job in jobs
+            for field in ("title", "company", "location", "description")
+        ]
+    )
+    styles.add(ParagraphStyle('HeaderStyle', parent=styles['Normal'], fontName=bold, fontSize=10, textColor=colors.HexColor("#111827"), spaceAfter=2))
+    styles.add(ParagraphStyle('BodyBold', parent=styles['Normal'], fontName=bold, fontSize=9.5, textColor=colors.HexColor("#1F2937"), spaceAfter=1))
+    styles.add(ParagraphStyle('BodyStyle', parent=styles['Normal'], fontName=regular, fontSize=8.5, textColor=colors.HexColor("#374151"), spaceAfter=1))
+    styles.add(ParagraphStyle('SmallStyle', parent=styles['Normal'], fontName=regular, fontSize=8, textColor=colors.HexColor("#4B5563"), spaceAfter=1))
+    styles.add(ParagraphStyle('PlaybookStyle', parent=styles['Normal'], fontName=italic, fontSize=8, textColor=colors.HexColor("#1E40AF"), spaceAfter=2))
 
     # Header Banner
-    title_style = ParagraphStyle('MainTitle', parent=styles['Heading1'], fontName='Helvetica-Bold', fontSize=13, alignment=1, spaceAfter=2)
+    title_style = ParagraphStyle('MainTitle', parent=styles['Heading1'], fontName=bold, fontSize=13, alignment=1, spaceAfter=2)
     header = [
         Paragraph(f"Sweepy Directory — {profile_name}", title_style),
         Paragraph(
@@ -112,6 +130,17 @@ def build_pdf(jobs: list, output_path: str, profile_name: str) -> int:
             ),
         ),
     ]
+    if total and total > len(jobs):
+        header.append(
+            Paragraph(
+                f"This PDF prints the top {len(jobs)} of {total} roles. "
+                f"The CSV and JSON files list all {total}.",
+                ParagraphStyle(
+                    'Cap', alignment=1, fontSize=8,
+                    textColor=colors.HexColor("#B45309"), spaceAfter=6,
+                ),
+            )
+        )
     measurement_canvas = Canvas(BytesIO(), pagesize=letter)
 
     def flowable_height(flowable):

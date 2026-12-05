@@ -220,11 +220,11 @@ def test_frame_to_jobs_labels_platforms_per_engine():
         [
             {"title": "W", "url": "https://www.linkedin.com/jobs/view/1", "source": "jobspy", "site": "linkedin"},
             {"title": "W", "url": "https://jobs.lever.co/x/3", "source": "openroles", "board": "greenhouse:figma"},
-            {"title": "W", "url": "https://example.com/4", "source": "apify"},
+            {"title": "W", "url": "https://example.com/4", "source": "hirehunt"},
         ]
     )
     platforms = [job["platform"] for job in _frame_to_jobs(frame, location="NYC")]
-    assert platforms == ["Linkedin", "Lever", "Apify"]
+    assert platforms == ["Linkedin", "Lever", "Hirehunt"]
 
 
 def test_normalized_frame_keeps_common_columns(registry):

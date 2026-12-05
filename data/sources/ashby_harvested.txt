@@ -1,0 +1,16 @@
+# Auto-harvested ashby slugs (separate from curated seeds).
+# Lines starting with '#' are ignored.
+openai
+clickhouse
+cohere
+snowflake
+equall
+juro
+mastra
+monumental
+namespace
+posthog
+river
+starbridge
+stream
+tandem-health

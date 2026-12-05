@@ -1,0 +1,91 @@
+# London, United Kingdom. The reference profile for the international path:
+# same shape as profiles/retail.yaml, different country. Edit by hand.
+name: Martha Jones
+
+search:
+  sectors: ["41"]
+  titles: [sales associate, account executive, sales representative, business development representative]
+  location: London, UK
+  # Kilometres, because that is what a British searcher and British boards use.
+  radius_km: 25
+
+  remote_only: false
+  include_hybrid: true
+  min_salary: 0
+  max_queries: 4
+
+resume:
+  # Empty path scores on the skills below, so the profile runs on a fresh
+  # checkout with no PDF on disk.
+  path: ""
+  must_have_skills: [CRM, Salesforce, quota]
+  keywords_weight: 1.5
+
+sources:
+  # jobspy keeps the query engines. Indeed routes to indeed.co.uk from this
+  # location; Glassdoor and ZipRecruiter point at North America, so they stay off.
+  enabled: [jobspy, ats]
+
+  jobspy:
+    sites: [linkedin, indeed]
+    fetch_descriptions: false
+
+  # The native ATS readers now filter their seed lists by country, so a London
+  # profile reads the British and multinational boards and skips the American
+  # ones. Measured 2026-12-02: Greenhouse 12 seeds, Ashby 32, Lever 6, Workable 9,
+  # SmartRecruiters 7, Workday 5. An empty list reads the seed file.
+  greenhouse:
+    enabled: true
+    boards: []
+  ashby:
+    enabled: true
+    orgs: []
+  lever:
+    enabled: true
+    companies: []
+  workable:
+    enabled: true
+    slugs: []
+  smartrecruiters:
+    enabled: true
+    slugs: []
+    max_details: 20
+  # Workday carries five multinational seeds (Maersk, Salesforce, Cisco, Intel,
+  # PPG) that answer a British search, and two Canadian boards that do not.
+  workday:
+    enabled: true
+    boards: []
+
+  # Personio and Recruitee publish in German and Dutch, and neither seed file
+  # holds a British tenant yet, so both stay off instead of logging a zero.
+  personio:
+    enabled: false
+  recruitee:
+    enabled: false
+  # Rippling's only verified board is American.
+  rippling:
+    enabled: false
+  # Built In NYC is a New York board. Computrabajo has no British site.
+  builtinnyc:
+    enabled: false
+  computrabajo:
+    enabled: false
+
+  # Reed is the British national board, and the country gate keeps it to GB.
+  locale_boards:
+    enabled: true
+    sites: [reed]
+    max_searches: 6
+    max_details: 8
+
+report:
+  style: cards
+  cards_per_page: 6
+  max_cards: 18
+  destinations: []
+  handoff: true
+
+export:
+  format: pdf,csv,json
+  output_dir: results
+  tracking: false

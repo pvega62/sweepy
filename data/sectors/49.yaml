@@ -1,0 +1,101 @@
+# 49 — Installation, Maintenance, and Repair
+sector: "49"
+name: Installation, Maintenance, and Repair
+soc_group: "49-0000"
+coverage: medium
+
+titles:
+  - maintenance technician
+  - hvac technician
+  - mechanic
+  - diesel mechanic
+  - industrial maintenance technician
+  - appliance repair technician
+  - millwright
+  - field service technician
+
+aliases:
+  "maintenance technician":
+    - maintenance mechanic
+    - facilities maintenance technician
+    - building maintenance technician
+    - maintenance associate
+    - preventive maintenance technician
+  "hvac technician":
+    - hvac installer
+    - hvac service technician
+    - heating and air technician
+    - refrigeration technician
+    - hvac mechanic
+  "mechanic":
+    - automotive mechanic
+    - auto technician
+    - service technician
+    - lube technician
+    - master mechanic
+  "diesel mechanic":
+    - diesel technician
+    - heavy equipment mechanic
+    - fleet mechanic
+    - truck mechanic
+    - diesel engine mechanic
+  "industrial maintenance technician":
+    - industrial mechanic
+    - plant maintenance technician
+    - manufacturing maintenance technician
+    - electro-mechanical technician
+  "appliance repair technician":
+    - appliance technician
+    - appliance service technician
+    - field service appliance technician
+  "millwright":
+    - industrial millwright
+    - machine installer
+    - mechanical millwright
+  "field service technician":
+    - field technician
+    - service engineer
+    - field service engineer
+    - equipment technician
+
+# Local titles. Britain advertises a "maintenance engineer", a "gas engineer",
+# and an "hgv mechanic"; "white goods engineer" is the appliance repair trade.
+locales:
+  en-GB:
+    search:
+      "maintenance technician": [maintenance engineer, multi-skilled engineer]
+      "hvac technician": [heating engineer, gas engineer, air conditioning engineer]
+      "diesel mechanic": [hgv mechanic, hgv technician]
+      "industrial maintenance technician": [mechanical fitter, electrical fitter]
+      "appliance repair technician": [white goods engineer, domestic appliance engineer]
+      "field service technician": [field service engineer]
+    match:
+      "mechanic": [motor mechanic, vehicle technician]
+
+exclude_titles:
+  - software engineer
+  - sales engineer
+  - registered nurse
+  - janitor
+  - custodian
+
+credentials:
+  common:
+    - EPA 608
+    - HVAC certification
+    - ASE certification
+    - driver's license
+    - OSHA 10
+    - forklift certification
+
+shifts:
+  - 1st shift
+  - 2nd shift
+  - 3rd shift
+  - on-call
+  - weekend
+
+notes: >
+  Medium coverage: equipment dealers, property managers, and manufacturers
+  publish through SmartRecruiters and Workable. Fleet and dealership work
+  publishes well; independent shops hire by referral.

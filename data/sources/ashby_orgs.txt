@@ -26,7 +26,24 @@ afterquery
 # Legal / Law Firms
 crosby
 normlaw
-hargrove-firm
 lawhive
 legora
-norm-ai
+
+# Global & regional boards (verified live 2026-12-02)
+deliveroo      # 12 postings, UK, GB
+float          # 18 postings, Canada, CA
+cohere         # 119 postings, CA/GB/US, ALL
+elevenlabs     # 107 postings, GB/US, ALL
+dovetail       # 4 postings, AU/US, ALL
+linear         # 31 postings, Europe/NA, ALL
+notion         # 180 postings, global, ALL
+synthesia      # 22 postings, GB/DE/US, ALL
+wayve          # 151 postings, GB/DE/US, ALL
+
+# Legal already sits above: crosby, normlaw, lawhive, and legora. These are the
+# healthcare and education boards that answered on 2026-12-02.
+hinge-health   #  78 postings, digital health, remote-heavy, US
+instructure    #  53 postings, edtech, ALL
+virtahealth    #  22 postings, digital health, remote-heavy, US
+color-health   #  13 postings, health testing, US
+goodrx         #   9 postings, healthcare marketplace, US

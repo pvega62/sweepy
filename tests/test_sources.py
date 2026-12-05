@@ -79,7 +79,11 @@ def test_ashby_seed_orgs_are_clean_and_drop_stale_slugs():
         raw_lines = f.read().splitlines()
 
     assert raw_lines[0].startswith("#")
-    tokens = [line.strip() for line in raw_lines if line.strip() and not line.strip().startswith("#")]
+    tokens = [
+        line.split("#", 1)[0].strip()
+        for line in raw_lines
+        if line.split("#", 1)[0].strip()
+    ]
     assert tokens == sources.load_ashby_orgs()
     assert all(" " not in token for token in tokens)
     assert not {"stripe", "google-deepmind", "braze"} & set(tokens)
@@ -267,6 +271,10 @@ def test_discover_sources_merges_and_dedupes(monkeypatch):
     monkeypatch.setattr(discovery, "_REQUEST_DELAY", 0)
     monkeypatch.setattr(discovery, "load_ashby_orgs", lambda: ["modal"])
     monkeypatch.setattr(discovery, "load_workable_slugs", lambda: [])
+    monkeypatch.setattr(discovery, "load_smartrecruiters_slugs", lambda: [])
+    monkeypatch.setattr(discovery, "load_recruitee_tenants", lambda **_kwargs: [])
+    monkeypatch.setattr(discovery, "load_personio_tenants", lambda **_kwargs: [])
+    monkeypatch.setattr(discovery, "load_rippling_slugs", lambda **_kwargs: [])
     monkeypatch.setattr(discovery, "load_greenhouse_boards", lambda **_kwargs: [])
     monkeypatch.setattr(discovery, "load_lever_companies", lambda: [])
     monkeypatch.setattr(discovery, "load_builtin_categories", lambda: [])
@@ -287,6 +295,10 @@ def test_discover_sources_isolates_failures(monkeypatch):
     monkeypatch.setattr(discovery, "_REQUEST_DELAY", 0)
     monkeypatch.setattr(discovery, "load_ashby_orgs", lambda: ["good", "bad"])
     monkeypatch.setattr(discovery, "load_workable_slugs", lambda: [])
+    monkeypatch.setattr(discovery, "load_smartrecruiters_slugs", lambda: [])
+    monkeypatch.setattr(discovery, "load_recruitee_tenants", lambda **_kwargs: [])
+    monkeypatch.setattr(discovery, "load_personio_tenants", lambda **_kwargs: [])
+    monkeypatch.setattr(discovery, "load_rippling_slugs", lambda **_kwargs: [])
     monkeypatch.setattr(discovery, "load_greenhouse_boards", lambda **_kwargs: [])
     monkeypatch.setattr(discovery, "load_lever_companies", lambda: [])
     monkeypatch.setattr(discovery, "load_builtin_categories", lambda: [])
@@ -440,13 +452,17 @@ def _patch_seed_loaders(monkeypatch, **overrides):
     values = {
         "load_ashby_orgs": [],
         "load_workable_slugs": [],
+        "load_smartrecruiters_slugs": [],
+        "load_recruitee_tenants": [],
+        "load_personio_tenants": [],
+        "load_rippling_slugs": [],
         "load_greenhouse_boards": [],
         "load_lever_companies": [],
         "load_builtin_categories": [],
     }
     values.update(overrides)
     for name, value in values.items():
-        monkeypatch.setattr(discovery, name, lambda *_, v=value: v)
+        monkeypatch.setattr(discovery, name, lambda *_args, _v=value, **_kwargs: _v)
 
 
 def test_discover_sources_includes_greenhouse_and_lever(monkeypatch):
@@ -533,6 +549,15 @@ def test_load_greenhouse_boards_broad_reads_the_broad_list(monkeypatch, tmp_path
 
     assert sources.load_greenhouse_boards(broad=True) == ["broadco"]
     assert sources.load_greenhouse_boards() == ["seed"]
+
+
+def test_seed_loader_ignores_trailing_comments(monkeypatch, tmp_path):
+    monkeypatch.setattr(sources, "DATA_DIR", str(tmp_path))
+    (tmp_path / "lever_companies.txt").write_text(
+        "# header\nspotify   # 103 postings\n\npalantir\n", encoding="utf-8"
+    )
+
+    assert sources.load_lever_companies() == ["spotify", "palantir"]
 
 
 def test_load_greenhouse_boards_broad_falls_back_when_broad_list_is_empty(monkeypatch, tmp_path):
@@ -666,4 +691,89 @@ def test_frame_to_jobs_can_require_a_title_match():
 
     assert [job["title"] for job in kept] == ["Senior Technical Writer"]
     assert len(unfiltered) == 2
+
+
+
+# ---------------------------------------------------------------------------
+# Tenant seeds carry a country
+# ---------------------------------------------------------------------------
+
+
+def test_a_tenant_seed_carries_its_country():
+    """A Lagos sweep used to spend three requests on German Personio boards."""
+    assert sources.load_personio_tenants(country="DE") == [
+        "westwing",
+        "1komma5grad",
+        "thermondo",
+        "clark",
+        "personio",
+        "wandelbots",
+    ]
+    assert sources.load_personio_tenants(country="GB") == []
+    assert sources.load_recruitee_tenants(country="NL") == [
+        "bunq",
+        "channable",
+        "vandebron",
+    ]
+    assert sources.load_recruitee_tenants(country="US") == []
+    assert sources.load_rippling_slugs(country="US") == ["rippling"]
+    assert sources.load_rippling_slugs(country="GB") == []
+
+
+def test_no_country_keeps_every_seed():
+    """A profile with no determined country must not lose boards it can use."""
+    assert len(sources.load_personio_tenants()) == 6
+    assert sources.load_rippling_slugs() == ["rippling"]
+
+
+def test_the_harvested_pool_answers_for_its_own_country_only(tmp_path, monkeypatch):
+    """A Singapore sweep read three German Personio boards through this pool.
+
+    The curated seeds were tagged and the harvested file was not, so the country
+    filter undid itself one line after the load. Measured live on 2026-12-01:
+    Singapore reported 63 Personio postings, all of them in Germany.
+    """
+    (tmp_path / "personio_harvested.txt").write_text(
+        "westwing  # harvested, DE\n"
+        "acme      # harvested, GB\n"
+        "mystery\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sources, "HARVESTED_DIR", str(tmp_path))
+
+    assert sources.merge_harvested([], "personio", country="SG") == []
+    assert sources.merge_harvested([], "personio", country="DE") == ["westwing"]
+    # No country named keeps every board, including the one with no tag.
+    assert sources.merge_harvested([], "personio") == ["westwing", "acme", "mystery"]
+
+
+def test_a_seed_line_without_a_tag_claims_no_country(tmp_path):
+    (tmp_path / "tenants.txt").write_text(
+        "# a comment\n"
+        "tagged     # 12 positions, full text, DE\n"
+        "untagged   # 4 positions\n",
+        encoding="utf-8",
+    )
+    entries = sources._load_seed_entries("tenants.txt", base_dir=str(tmp_path))
+
+    assert [entry["country"] for entry in entries] == ["DE", ""]
+    assert sources._values_for_country(entries, "DE") == ["tagged"]
+    assert sources._values_for_country(entries, "GB") == []
+    assert sources._values_for_country(entries, "") == ["tagged", "untagged"]
+
+
+def test_global_seed_loaders_keep_untagged_and_all_and_filter_other_countries(
+    monkeypatch, tmp_path
+):
+    (tmp_path / "greenhouse_boards.txt").write_text(
+        "gitlab\n"
+        "cultureamp     # AU only, AU\n"
+        "wise           # global, ALL\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sources, "DATA_DIR", str(tmp_path))
+
+    assert sources.load_greenhouse_boards(country="AU") == ["gitlab", "cultureamp", "wise"]
+    assert sources.load_greenhouse_boards(country="DE") == ["gitlab", "wise"]
+    assert sources.load_greenhouse_boards() == ["gitlab", "cultureamp", "wise"]
 

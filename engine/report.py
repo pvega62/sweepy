@@ -5,7 +5,7 @@ import ntpath
 import os
 import re
 from io import BytesIO
-from typing import List
+from typing import List, Optional
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape as _xml_escape
 
@@ -24,6 +24,7 @@ from reportlab.platypus import (
 )
 
 from engine.enrich import get_tracks
+from engine.fonts import choose as choose_font
 from engine.portfolio import get_portfolio
 
 log = logging.getLogger("sweepy.engine.report")
@@ -41,39 +42,92 @@ BORDER_HIGHLIGHT = colors.HexColor("#F59E0B")   # Amber 500
 
 _CARD_WIDTH = 544
 
+# Two settings bound the page count. ``max_postings`` caps the sweep's own card
+# set and ``max_cards`` caps the renderer's. Both used to apply in different
+# files, so a 500-role sweep logged "the top 300" while the PDF printed 24.
+DEFAULT_MAX_POSTINGS = 300
+DEFAULT_MAX_CARDS = 24
+
+
+def _cap(value, default: int) -> int:
+    """Read a cap setting. A blank or unparsable value takes the default; 0 or
+    less means no cap and returns 0."""
+    if value is None or str(value).strip() == "":
+        return default
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(0, number)
+
+
+def report_limit(profile: Optional[dict]) -> int:
+    """How many cards a rendered PDF prints. 0 means no cap.
+
+    The smaller positive bound wins, so ``max_postings`` and ``max_cards`` can
+    never disagree about what the PDF shows. Every caller reads this one number:
+    the sweep that logs the truncation, the renderer that applies it, and the MCP
+    gate that decides which cards need a judgment.
+
+    Accepts a whole profile (``{"report": {...}}``) or the ``report`` block
+    itself, because both call styles exist.
+    """
+    source = profile or {}
+    nested = source.get("report")
+    report = nested if isinstance(nested, dict) else source
+    bounds = [
+        bound
+        for bound in (
+            _cap(report.get("max_postings"), DEFAULT_MAX_POSTINGS),
+            _cap(report.get("max_cards"), DEFAULT_MAX_CARDS),
+        )
+        if bound > 0
+    ]
+    return min(bounds) if bounds else 0
+
 
 def _esc(value) -> str:
     return _xml_escape(str(value if value is not None else ""))
 
 
-def _make_styles():
+def _make_styles(texts=()):
+    """Build the paragraph styles, using a font that can draw ``texts``.
+
+    Helvetica is WinAnsi and drops anything outside Latin-1 without an error,
+    which turned ``Москва`` into ``IIIIII`` and erased ``北京``. The first
+    installed font that covers the headings and every posting wins; Helvetica
+    remains the fallback when no TrueType font is available.
+    """
+    regular, bold, italic, family = choose_font(texts)
+    if family:
+        log.debug("Report font: %s", family)
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(
-        "DocTitle", parent=styles["Normal"], fontName="Helvetica-Bold",
+        "DocTitle", parent=styles["Normal"], fontName=bold,
         fontSize=12.2, leading=15.2, textColor=PRIMARY,
     ))
     styles.add(ParagraphStyle(
-        "MetaStyle", parent=styles["Normal"], fontName="Helvetica",
+        "MetaStyle", parent=styles["Normal"], fontName=regular,
         fontSize=7.4, leading=10.0, textColor=TEXT_MUTED,
     ))
     styles.add(ParagraphStyle(
-        "JobTitle", parent=styles["Normal"], fontName="Helvetica-Bold",
+        "JobTitle", parent=styles["Normal"], fontName=bold,
         fontSize=8.8, leading=11.2, textColor=PRIMARY,
     ))
     styles.add(ParagraphStyle(
-        "CompanyBadge", parent=styles["Normal"], fontName="Helvetica-Bold",
+        "CompanyBadge", parent=styles["Normal"], fontName=bold,
         fontSize=7.1, leading=8.8, textColor=TAG,
     ))
     styles.add(ParagraphStyle(
-        "JobBody", parent=styles["Normal"], fontName="Helvetica",
+        "JobBody", parent=styles["Normal"], fontName=regular,
         fontSize=7.2, leading=9.6, textColor=TEXT_DARK,
     ))
     styles.add(ParagraphStyle(
-        "ReqStyle", parent=styles["Normal"], fontName="Helvetica",
+        "ReqStyle", parent=styles["Normal"], fontName=regular,
         fontSize=6.8, leading=8.6, textColor=TEXT_MUTED,
     ))
     styles.add(ParagraphStyle(
-        "JobLink", parent=styles["Normal"], fontName="Helvetica-Bold",
+        "JobLink", parent=styles["Normal"], fontName=bold,
         fontSize=7.1, leading=9.0, textColor=BRAND_BLUE,
     ))
     return styles
@@ -120,22 +174,56 @@ def _title_text(profile: dict) -> str:
     return f"{label} Openings"
 
 
-def _meta_html(profile: dict, cards: List[dict]) -> str:
+def _coverage_html(skipped: Optional[List[dict]]) -> str:
+    """Name the sources that returned nothing, so the count is not read as total.
+
+    A refused board inside a multi-board engine leaves no trace in the cards, so
+    the report states the gaps next to the platforms it did cover.
+    """
+    entries = [
+        entry
+        for entry in (skipped or [])
+        if entry.get("name") and entry.get("kind") not in ("area", "filter")
+    ]
+    if not entries:
+        return ""
+    parts = []
+    for entry in entries[:8]:
+        name = _esc(entry.get("name", ""))
+        reason = _esc(str(entry.get("reason", "failed")))
+        count = int(entry.get("count", 1) or 1)
+        suffix = f" x{count}" if count > 1 else ""
+        parts.append(f"{name} ({reason}){suffix}")
+    overflow = len(entries) - len(parts)
+    if overflow > 0:
+        parts.append(f"+{overflow} more")
+    return (
+        '<b>Coverage Gaps:</b> <font color="#B91C1C">'
+        + "; ".join(parts)
+        + "</font> - these sources returned nothing for at least one query, so "
+        "the totals above exclude them."
+    )
+
+
+def _meta_html(profile: dict, cards: List[dict], total: int = 0, all_jobs: Optional[List[dict]] = None) -> str:
     name = _esc(profile.get("name", "Job Seeker"))
     location = _esc((profile.get("search", {}) or {}).get("location", ""))
     tracks = _track_names(profile)
     tracks_label = (
         " vs ".join(_esc(t) for t in tracks) if len(tracks) > 1 else (_esc(tracks[0]) if tracks else "Resume")
     )
-    platforms = _esc(_platforms_label(cards))
+    # Platforms are a claim about the sweep, so they come from every card, not
+    # from the printed subset. A board that only appears at rank 40 still counts.
+    platforms = _esc(_platforms_label(list(all_jobs) if all_jobs is not None else cards))
     n = len(cards)
+    count_label = f"{n} of {total} Live Links" if total > n else f"{n} Live Links"
     portfolio_line = ""
     routing = _portfolio_routing(profile)
     if routing:
         portfolio_line = f"<br/><b>Portfolio Routing:</b> {routing}"
     return (
         f"<b>Audited For:</b> {name} ({location}) | <b>Dual Resume Targeting:</b> {tracks_label}<br/>"
-        f"<b>Platforms Covered:</b> {platforms} | <b>Sorted:</b> Highest to Lowest Match % ({n} Live Links)"
+        f"<b>Platforms Covered:</b> {platforms} | <b>Sorted:</b> Highest to Lowest Match % ({count_label})"
         f"{portfolio_line}<br/>"
         '<b>Highlight Legend:</b> <font color="#B45309"><b>Amber Highlighted Cards = Extended Written '
         'Responses Required</b></font> | Slate Cards = Standard / Quick Apply | '
@@ -522,20 +610,99 @@ def _paginate(
     return pages
 
 
-def build_report(jobs: List[dict], output_path: str, profile: dict, playbook: str = "") -> int:
-    """Render the cards PDF and return the total page count."""
-    report = profile.get("report", {}) or {}
-    cards_per_page = int(report.get("cards_per_page", 6) or 6)
-    # A blank or missing max_cards falls back to 24; 0 or less means no cap.
-    raw_max_cards = report.get("max_cards")
-    max_cards = 24 if raw_max_cards in (None, "") else int(raw_max_cards)
+def _filter_html(skipped: Optional[List[dict]]) -> str:
+    """Name what the searcher's own filters removed, so the totals stay readable."""
+    entries = [entry for entry in (skipped or []) if entry.get("kind") == "filter"]
+    lines = []
+    for entry in entries[:3]:
+        name = _esc(str(entry.get("name", "")).capitalize())
+        reason = _esc(str(entry.get("reason", "")))
+        if name and reason:
+            lines.append(f"<i>{name} filter: {reason}.</i>")
+    return "<br/>".join(lines)
 
-    cards = list(jobs) if max_cards <= 0 else list(jobs)[:max_cards]
-    styles = _make_styles()
+
+def _handoff_html(handoff: Optional[List[dict]]) -> str:
+    """List the blocked channels as links, so a gap is a click rather than a zero."""
+    entries = [entry for entry in (handoff or []) if entry.get("url")]
+    if not entries:
+        return ""
+    grouped: dict = {}
+    for entry in entries:
+        grouped.setdefault(str(entry.get("source") or ""), []).append(entry)
+    parts = []
+    for source, links in grouped.items():
+        anchors = " | ".join(
+            f'<a href="{_esc(link["url"])}" color="#1D4ED8">{_esc(link.get("title", ""))}</a>'
+            for link in links
+        )
+        parts.append(f"<b>{_esc(source)}</b> {anchors}")
+    return (
+        "<b>Search these yourself:</b> "
+        + "; ".join(parts)
+        + " &mdash; the same searches in a browser, where you can apply date, "
+        "distance, and salary filters."
+    )
+
+
+def build_report(
+    jobs: List[dict],
+    output_path: str,
+    profile: dict,
+    playbook: str = "",
+    skipped: Optional[List[dict]] = None,
+    handoff: Optional[List[dict]] = None,
+    total: Optional[int] = None,
+) -> int:
+    """Render the cards PDF and return the total page count.
+
+    ``total`` is the number of roles the sweep found. It defaults to ``len(jobs)``
+    and lets a caller that already trimmed the list still state the full count,
+    so the header never presents a capped set as the whole result.
+    """
+    limit = report_limit(profile)
+    available = len(jobs)
+    found = max(available, int(total)) if total is not None else available
+    cards = list(jobs) if limit <= 0 else list(jobs)[:limit]
+    # The font must cover the places and employers on the page, so hand it every
+    # string that will be drawn before the styles exist.
+    drawn: List[str] = [_title_text(profile)]
+    for job in cards:
+        drawn.extend(
+            str(job.get(field) or "")
+            for field in ("title", "company", "location", "platform", "description")
+        )
+    styles = _make_styles(drawn)
     title_text = _title_text(profile)
-    meta_html = _meta_html(profile, cards)
+    meta_html = _meta_html(profile, cards, total=found, all_jobs=jobs)
+    # A capped PDF must say so on its own page. The log line alone left a reader
+    # holding 24 cards with no way to know the CSV held the other 388.
+    if found > len(cards):
+        meta_html = (
+            f"{meta_html}<br/><i>This PDF prints the top {len(cards)} of {found} roles. "
+            f"The CSV and JSON files list all {found}.</i>"
+        )
+    # State the area the sweep filtered to, so the counts read as "inside this
+    # area" rather than "everything the boards returned".
+    area_entries = [entry for entry in (skipped or []) if entry.get("kind") == "area"]
+    if area_entries:
+        reason = _esc(str(area_entries[0].get("reason", "")))
+        if reason:
+            meta_html = f"{meta_html}<br/><i>Area filter: {reason}.</i>"
+    coverage_html = _coverage_html(skipped)
+    if coverage_html:
+        meta_html = f"{meta_html}<br/>{coverage_html}"
+    filter_html = _filter_html(skipped)
+    if filter_html:
+        meta_html = f"{meta_html}<br/>{filter_html}"
+    handoff_html = _handoff_html(handoff)
+    if handoff_html:
+        meta_html = f"{meta_html}<br/>{handoff_html}"
     playbook_markup = playbook_to_markup(playbook) if playbook.strip() else ""
     playbook_table = _playbook_table(playbook_markup or _default_playbook(cards, profile), styles)
+
+    report = profile.get("report", {}) or {}
+    cards_per_page = int(report.get("cards_per_page", 6) or 6)
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     temp_path = output_path + ".tmp.pdf"

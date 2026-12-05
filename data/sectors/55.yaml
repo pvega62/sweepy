@@ -1,0 +1,78 @@
+# 55 — Military Specific
+# There is no open board for military occupations. What a veteran searches for
+# after service is the civilian equivalent, which is what this file holds.
+sector: "55"
+name: Military Specific
+soc_group: "55-0000"
+coverage: low
+
+titles:
+  - logistics specialist
+  - intelligence analyst
+  - aviation maintenance technician
+  - avionics technician
+  - security specialist
+  - operations specialist
+
+aliases:
+  "logistics specialist":
+    - logistics coordinator
+    - supply specialist
+    - supply chain specialist
+    - inventory specialist
+    - deployment specialist
+  "intelligence analyst":
+    - intelligence specialist
+    - signals intelligence analyst
+    - geospatial analyst
+    - threat analyst
+    - intelligence officer
+  "aviation maintenance technician":
+    - aircraft maintenance technician
+    - airframe and powerplant mechanic
+    - a&p mechanic
+    - aviation mechanic
+    - helicopter mechanic
+  "avionics technician":
+    - avionics installer
+    - aircraft electrician
+    - avionics repair technician
+  "security specialist":
+    - personnel security specialist
+    - physical security specialist
+    - security manager
+    - industrial security specialist
+  "operations specialist":
+    - operations coordinator
+    - mission support specialist
+    - watch officer
+    - command center operator
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - sales associate
+  - warehouse associate
+  - delivery driver
+
+credentials:
+  common:
+    - security clearance
+    - secret clearance
+    - top secret clearance
+    - DD-214
+    - veteran preference
+    - FAA A&P license
+
+shifts:
+  - 1st shift
+  - rotating shift
+  - deployment
+  - on-call
+
+notes: >
+  Military occupational specialties do not appear on any open board, and
+  federal civilian hiring runs through USAJobs, which needs a free API key.
+  This file holds the civilian job titles that veterans actually search for, so
+  the catalogue can serve the transition rather than pretend to list the
+  service itself.

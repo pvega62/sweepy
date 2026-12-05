@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 
 import engine.exporter as exporter
@@ -153,6 +154,26 @@ def test_export_without_previous_leaves_tracking_blank(tmp_path):
     assert _read_csv(path)[0]["status"] == ""
 
 
-def test_empty_job_list_short_circuits(tmp_path):
-    assert exporter.export_to_csv([], str(tmp_path / "empty.csv"), tracking=True) == (0, 0)
-    assert not (tmp_path / "empty.csv").exists()
+def test_an_empty_sweep_still_writes_the_header_row(tmp_path):
+    """A missing file read as a broken export, so zero rows still writes one.
+
+    The header makes the empty result readable in Excel and keeps the artifact
+    set identical whatever the sweep found.
+    """
+    path = str(tmp_path / "empty.csv")
+
+    rows, columns = exporter.export_to_csv([], path, tracking=True)
+
+    assert (rows, columns) == (0, len(exporter.EXPORT_COLUMNS) + len(TRACKING_COLUMNS))
+    assert (tmp_path / "empty.csv").exists()
+    with open(path, encoding="utf-8", newline="") as handle:
+        header = next(csv.reader(handle))
+    assert header == exporter.EXPORT_COLUMNS + TRACKING_COLUMNS
+
+
+def test_an_empty_sweep_still_writes_a_json_array(tmp_path):
+    path = str(tmp_path / "empty.json")
+
+    exporter.export_to_json([], path)
+
+    assert json.loads((tmp_path / "empty.json").read_text(encoding="utf-8")) == []

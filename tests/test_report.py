@@ -6,7 +6,14 @@ import pymupdf
 
 from engine.exporter import export_to_png
 from engine.pdf_builder import build_pdf, format_compensation
-from engine.report import build_report, playbook_to_markup
+from engine.report import (
+    _coverage_html,
+    _filter_html,
+    _handoff_html,
+    build_report,
+    playbook_to_markup,
+    report_limit,
+)
 
 
 def _card(i, match_kind="overlap", extended=False):
@@ -92,6 +99,49 @@ def test_max_cards_zero_means_unlimited(tmp_path):
     assert pages == math.ceil(30 / 6) == 5
 
 
+def test_report_limit_takes_the_smaller_positive_bound():
+    """``max_postings`` and ``max_cards`` must yield one number, not two."""
+    assert report_limit({"report": {"max_postings": 300, "max_cards": 24}}) == 24
+    assert report_limit({"report": {"max_postings": 5, "max_cards": 24}}) == 5
+    assert report_limit({"report": {"max_cards": 0}}) == 300
+    assert report_limit({"report": {"max_postings": 0, "max_cards": 0}}) == 0
+    assert report_limit({}) == 24
+    # An unparsable cap takes its own default: 24 cards, so the bound still holds.
+    assert report_limit({"report": {"max_cards": "junk"}}) == 24
+
+
+def test_report_limit_reads_a_bare_report_block():
+    """The sweep passes ``profile["report"]``, so both shapes must agree.
+
+    A nested lookup that missed the bare block fell back to 24 and silently
+    re-capped an uncapped sweep.
+    """
+    assert report_limit({"max_postings": 0, "max_cards": 0}) == 0
+    assert report_limit({"max_postings": 10, "max_cards": 24}) == 10
+    assert report_limit({"max_postings": 300, "max_cards": 24}) == 24
+
+
+def test_the_pdf_states_the_full_count_when_it_truncates(tmp_path):
+    """A reader holding 24 cards needs to know the CSV holds 30."""
+    path = str(tmp_path / "r.pdf")
+
+    build_report([_card(i) for i in range(1, 31)], path, _profile(max_cards=24))
+
+    text = "\n".join(page[0] for page in _pages(path))
+    assert "top 24 of 30 roles" in text
+    assert "24 of 30 Live Links" in text
+
+
+def test_a_complete_report_makes_no_truncation_claim(tmp_path):
+    path = str(tmp_path / "r.pdf")
+
+    build_report([_card(i) for i in range(1, 7)], path, _profile(max_cards=24))
+
+    text = "\n".join(page[0] for page in _pages(path))
+    assert "6 Live Links" in text
+    assert "prints the top" not in text
+
+
 def test_links_per_page_matches_cards(tmp_path):
     path = str(tmp_path / "r.pdf")
     build_report([_card(i) for i in range(1, 11)], path, _profile())
@@ -148,6 +198,30 @@ def test_legacy_pdf_uses_six_cards_when_they_fit(tmp_path):
 
     assert reported_pages == len(pages) == 2
     assert [len(page[1]) for page in pages] == [6, 4]
+
+
+def test_legacy_pdf_states_the_full_count_when_capped(tmp_path):
+    """The legacy style prints the same cap statement as the cards style."""
+    jobs = [
+        {
+            "title": f"Role {i}",
+            "company": f"Company {i}",
+            "location": "Remote",
+            "match_score": 85,
+            "url": f"https://jobs.example.com/{i}",
+            "playbook": "Review details.",
+            "key_matches": ["writing"],
+            "missing_skills": [],
+            "badge": "Slate",
+        }
+        for i in range(1, 11)
+    ]
+    path = str(tmp_path / "legacy.pdf")
+
+    build_pdf(jobs[:2], path, "Test", total=10)
+
+    text = "\n".join(page[0] for page in _pages(path))
+    assert "top 2 of 10 roles" in text
 
 
 def test_legacy_pdf_uses_fewer_cards_for_long_entries(tmp_path):
@@ -423,3 +497,110 @@ def test_default_playbook_names_the_portfolio_sources(tmp_path):
     assert "PORTFOLIO SOURCES" in text
     assert "example.com/work" in text
     assert "1 role(s) name the pieces to highlight" in text
+
+
+def test_handoff_html_links_each_source():
+    html = _handoff_html([
+        {"source": "Indeed", "title": "data analyst", "url": "https://example.com/indeed"},
+        {"source": "Craigslist", "title": "warehouse", "url": "https://example.com/cl"},
+    ])
+
+    assert "Search these yourself:" in html
+    assert '<a href="https://example.com/indeed"' in html
+    assert '<a href="https://example.com/cl"' in html
+    assert "<b>Indeed</b>" in html
+    assert "<b>Craigslist</b>" in html
+    # A London run listed 72 Indeed postings and then said Indeed refused
+    # automated reading. The sentence is gone; the filters a browser adds are
+    # what the block now offers.
+    assert "refuse automated reading" not in html
+    assert "date, distance, and salary filters" in html
+
+
+def test_handoff_html_collapses_titles_under_one_source():
+    html = _handoff_html([
+        {"source": "Indeed", "title": "data analyst", "url": "https://example.com/1"},
+        {"source": "Indeed", "title": "reporting analyst", "url": "https://example.com/2"},
+    ])
+
+    assert html.count("<b>Indeed</b>") == 1
+    assert " | " in html
+
+
+def test_handoff_html_skips_entries_without_a_url():
+    assert _handoff_html([{"source": "Indeed", "title": "data analyst"}]) == ""
+    assert _handoff_html([]) == ""
+    assert _handoff_html(None) == ""
+
+
+def test_filter_html_names_the_dropped_postings():
+    html = _filter_html([
+        {"name": "shift", "reason": "3 postings named a shift outside 1st, 2nd", "kind": "filter"}
+    ])
+
+    assert "Shift filter:" in html
+    assert "3 postings named a shift outside 1st, 2nd" in html
+
+
+def test_filter_html_ignores_source_gaps():
+    html = _filter_html([
+        {"name": "Greenhouse", "reason": "404", "kind": "source"},
+        {"name": "area", "reason": "Portland, OR", "kind": "area"},
+    ])
+
+    assert html == ""
+
+
+def test_coverage_gaps_leave_filters_out_of_the_source_list():
+    html = _coverage_html([
+        {"name": "Greenhouse", "reason": "404", "kind": "source"},
+        {"name": "shift", "reason": "3 postings dropped", "kind": "filter"},
+        {"name": "area", "reason": "Portland, OR", "kind": "area"},
+    ])
+
+    assert "Greenhouse" in html
+    assert "shift" not in html
+    assert "Portland" not in html
+
+
+def test_report_prints_the_filters_and_the_handoff(tmp_path):
+    path = str(tmp_path / "r.pdf")
+    skipped = [
+        {"name": "shift", "reason": "3 postings named a shift outside 1st, 2nd", "kind": "filter"},
+        {"name": "Greenhouse", "reason": "404", "kind": "source"},
+    ]
+    handoff = [
+        {"source": "Indeed", "title": "data analyst", "url": "https://example.com/indeed"}
+    ]
+
+    build_report([_card(1)], path, _profile(), skipped=skipped, handoff=handoff)
+
+    pages = _pages(path)
+    text = "\n".join(page[0] for page in pages)
+    assert "Shift filter:" in text
+    assert "Search these yourself:" in text
+    assert "Coverage Gaps:" in text
+
+
+def test_report_prints_one_link_per_handoff_entry(tmp_path):
+    path = str(tmp_path / "r.pdf")
+    handoff = [
+        {"source": "Indeed", "title": "data analyst", "url": "https://example.com/indeed"},
+        {"source": "ZipRecruiter", "title": "warehouse lead", "url": "https://example.com/zip"},
+    ]
+
+    build_report([_card(1)], path, _profile(), handoff=handoff)
+
+    urls = [link.get("uri") for page in _pages(path) for link in page[1]]
+    assert "https://example.com/indeed" in urls
+    assert "https://example.com/zip" in urls
+
+
+def test_report_without_filters_or_handoff_prints_no_blocks(tmp_path):
+    path = str(tmp_path / "r.pdf")
+
+    build_report([_card(1)], path, _profile())
+
+    text = _pages(path)[0][0]
+    assert "Shift filter:" not in text
+    assert "Search these yourself:" not in text

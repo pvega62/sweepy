@@ -31,15 +31,16 @@ dependencies = { file = ["requirements.txt"] }
 #
 # jobdrop stays out of `engines` and `all-engines`: it pins curl-cffi<0.8 while
 # JobSpy requires curl_cffi>=0.16.2, so pip cannot resolve them together.
+#
+# No paid engine gets an extra. Apify used to sit here as a LinkedIn actor, and
+# JobSpy already reads LinkedIn with no key, no account, and no charge.
 engines = [
     "hirehunt>=0.5,<0.6",
     "openroles>=0.1.2,<0.2",
 ]
-apify = ["apify-client>=3.3,<4"]
 all-engines = [
     "hirehunt>=0.5,<0.6",
     "openroles>=0.1.2,<0.2",
-    "apify-client>=3.3,<4",
 ]
 # No `jobdrop` extra on purpose: pip resolves extras together with the core
 # requirements, and jobdrop's curl-cffi pin makes that resolution fail every time.
