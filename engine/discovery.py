@@ -599,7 +599,7 @@ def discover_jobs(
     config = dict(runtime["engines"]["jobspy"])
     if sites:
         filtered = [site for site in sites if site in _DEFAULT_JOBSPY_SITES]
-        config["sites"] = filtered or _DEFAULT_JOBSPY_SITES
+        config["sites"] = filtered
 
     cache = cache if cache is not None else build_cache(runtime)
     circuit = circuit or build_circuit(runtime)
@@ -613,20 +613,29 @@ def discover_jobs(
     route = _registry.indeed_route(country)
     currency = _registry.currency(country)
     country_sites = _sites_for_country(config["sites"], country, route)
-    if not route and country and "indeed" in config["sites"]:
+    excluded_sites = [site for site in config["sites"] if site not in country_sites]
+    for site in excluded_sites:
+        if site == "indeed" and not route and country:
+            reason = (
+                f"Indeed publishes no site for {_registry.country_name(country) or country}; "
+                "querying it would return jobs from another country"
+            )
+        elif site in _registry.US_ONLY_SITES and country not in ("US", "CA"):
+            reason = f"{site} serves only the United States and Canada"
+        else:
+            reason = f"{site} has no compatible route for this search"
         _record_skips(
             skipped,
             [
                 {
-                    "name": "jobspy:indeed",
-                    "reason": (
-                        f"Indeed publishes no site for {_registry.country_name(country) or country}; "
-                        "querying it would return jobs from another country"
-                    ),
+                    "name": f"jobspy:{site}",
+                    "reason": reason,
                     "count": 1,
                 }
             ],
         )
+    if not country_sites:
+        return [], platform_counts
 
     for idx, title in enumerate(queries):
         query = {
@@ -707,7 +716,7 @@ def _sites_for_country(sites: List[str], country: str, route: str) -> List[str]:
         kept = [site for site in kept if site != "indeed"]
     if code and code not in ("US", "CA"):
         kept = [site for site in kept if site not in _registry.US_ONLY_SITES]
-    return kept or list(sites)
+    return kept
 
 
 def _matches_titles(title: str, titles: List[str]) -> bool:
@@ -747,6 +756,19 @@ def _load_country_seeds(loader, country: str, **kwargs) -> List[str]:
         return loader(country=country, **kwargs)
     except TypeError:
         return loader(**kwargs)
+
+
+def _configured_or_seeded(
+    configured: Optional[List[str]],
+    loader,
+    platform: str,
+    country: str,
+    seed_lists_enabled: bool,
+) -> List[str]:
+    values = [str(value).strip() for value in (configured or []) if str(value).strip()]
+    if values or not seed_lists_enabled:
+        return values
+    return merge_harvested(_load_country_seeds(loader, country), platform, country)
 
 
 def _add_source_jobs(
@@ -797,14 +819,15 @@ def _discover_sources_core(
     searches them before the English canonicals, because the board writes its
     postings in Spanish and answers ``receptionist`` with nothing.
 
-    Every source honors ``sources.<x>.enabled`` (default ``True``) and, where a
-    matching key exists, ``platforms.<x>`` (default ``True``). Built In NYC and
-    Computrabajo have no ``platforms`` counterpart, so they gate on ``enabled``
-    only, plus a country check that keeps a foreign board out of the sweep.
+    Employer seed lists stay off unless ``sources.seed_lists.enabled`` is true.
+    A source still reads boards named directly in its profile. Built In NYC,
+    Computrabajo, and locale boards use their own query or country gates.
     """
     sources_config = sources_config or {}
     titles = titles or []
     platforms = platforms or {}
+    seed_lists = sources_config.get("seed_lists") or {}
+    seed_lists_enabled = bool(seed_lists.get("enabled", False))
     target_currency = _registry.currency(country)
     all_jobs: List[dict] = []
     counts: Dict[str, int] = {}
@@ -821,8 +844,8 @@ def _discover_sources_core(
     workday_cfg = sources_config.get("workday", {}) or {}
 
     if ashby_cfg.get("enabled", True) and platforms.get("ashby", True):
-        ashby_orgs = list(ashby_cfg.get("orgs") or []) or merge_harvested(
-            _load_country_seeds(load_ashby_orgs, country), "ashby", country
+        ashby_orgs = _configured_or_seeded(
+            ashby_cfg.get("orgs"), load_ashby_orgs, "ashby", country, seed_lists_enabled
         )
         for org in ashby_orgs:
             try:
@@ -836,8 +859,8 @@ def _discover_sources_core(
                 time.sleep(_REQUEST_DELAY)
 
     if workable_cfg.get("enabled", True) and platforms.get("workable", True):
-        workable_slugs = list(workable_cfg.get("slugs") or []) or merge_harvested(
-            _load_country_seeds(load_workable_slugs, country), "workable", country
+        workable_slugs = _configured_or_seeded(
+            workable_cfg.get("slugs"), load_workable_slugs, "workable", country, seed_lists_enabled
         )
         for slug in workable_slugs:
             try:
@@ -851,8 +874,12 @@ def _discover_sources_core(
                 time.sleep(_REQUEST_DELAY)
 
     if smartrecruiters_cfg.get("enabled", True) and platforms.get("smartrecruiters", True):
-        sr_slugs = list(smartrecruiters_cfg.get("slugs") or []) or merge_harvested(
-            _load_country_seeds(load_smartrecruiters_slugs, country), "smartrecruiters", country
+        sr_slugs = _configured_or_seeded(
+            smartrecruiters_cfg.get("slugs"),
+            load_smartrecruiters_slugs,
+            "smartrecruiters",
+            country,
+            seed_lists_enabled,
         )
         sr_country = str(smartrecruiters_cfg.get("country") or "").strip()
         sr_max_details = int(smartrecruiters_cfg.get("max_details", 40))
@@ -884,15 +911,12 @@ def _discover_sources_core(
         # the pages to the searcher's state first so those 60 are reachable jobs,
         # not headquarters roles three time zones away.
         states = list(workday_cfg.get("states") or []) or states_for_location(location)
-        seeded = load_workday_boards(country=country)
+        seeded = load_workday_boards(country=country) if seed_lists_enabled else []
         labels = {row["board"]: row["label"] for row in seeded if row.get("label")}
         boards = [
             str(board).strip() for board in (workday_cfg.get("boards") or []) if str(board).strip()
         ]
-        if not boards and country and not seeded:
-            # Every seed in the file was probed against one country's careers
-            # site. Reading Ohio's boards for a London search costs requests and
-            # returns nothing, so say what is missing instead.
+        if not boards and country and seed_lists_enabled and not seeded:
             _report_board(
                 report,
                 "workday:seeds",
@@ -920,7 +944,8 @@ def _discover_sources_core(
                     board,
                     titles=titles,
                     pages=pages,
-                    label=labels.get(board, ""),
+                    label=labels.get(board)
+                    or str(board).split(".", 1)[0].replace("-", " ").title(),
                     max_details=max_details,
                     states=states,
                     search=search,
@@ -935,12 +960,14 @@ def _discover_sources_core(
                 time.sleep(_REQUEST_DELAY)
 
     if recruitee_cfg.get("enabled", True) and platforms.get("recruitee", True):
-        tenants = list(recruitee_cfg.get("tenants") or []) or merge_harvested(
-            load_recruitee_tenants(country=country), "recruitee", country
+        tenants = _configured_or_seeded(
+            recruitee_cfg.get("tenants"),
+            load_recruitee_tenants,
+            "recruitee",
+            country,
+            seed_lists_enabled,
         )
-        if not tenants and country:
-            # A seed file tagged by country leaves a country with no tenant
-            # empty. Say so in the log rather than printing a quiet zero.
+        if not tenants and country and seed_lists_enabled:
             log.info(
                 "Recruitee: no verified tenant for %s yet",
                 _registry.country_name(country) or country,
@@ -957,10 +984,14 @@ def _discover_sources_core(
                 time.sleep(_REQUEST_DELAY)
 
     if personio_cfg.get("enabled", True) and platforms.get("personio", True):
-        tenants = list(personio_cfg.get("tenants") or []) or merge_harvested(
-            load_personio_tenants(country=country), "personio", country
+        tenants = _configured_or_seeded(
+            personio_cfg.get("tenants"),
+            load_personio_tenants,
+            "personio",
+            country,
+            seed_lists_enabled,
         )
-        if not tenants and country:
+        if not tenants and country and seed_lists_enabled:
             log.info(
                 "Personio: no verified tenant for %s yet",
                 _registry.country_name(country) or country,
@@ -977,10 +1008,14 @@ def _discover_sources_core(
                 time.sleep(_REQUEST_DELAY)
 
     if rippling_cfg.get("enabled", True) and platforms.get("rippling", True):
-        slugs = list(rippling_cfg.get("boards") or rippling_cfg.get("slugs") or []) or merge_harvested(
-            load_rippling_slugs(country=country), "rippling", country
+        slugs = _configured_or_seeded(
+            rippling_cfg.get("boards") or rippling_cfg.get("slugs"),
+            load_rippling_slugs,
+            "rippling",
+            country,
+            seed_lists_enabled,
         )
-        if not slugs and country:
+        if not slugs and country and seed_lists_enabled:
             log.info(
                 "Rippling: no verified board for %s yet",
                 _registry.country_name(country) or country,
@@ -1009,8 +1044,12 @@ def _discover_sources_core(
                     greenhouse_boards.append(s)
                     seen_boards.add(s)
         elif not greenhouse_boards:
-            greenhouse_boards = merge_harvested(
-                _load_country_seeds(load_greenhouse_boards, country), "greenhouse", country
+            greenhouse_boards = _configured_or_seeded(
+                None,
+                load_greenhouse_boards,
+                "greenhouse",
+                country,
+                seed_lists_enabled,
             )
 
         concurrency = int(greenhouse_cfg.get("concurrency") or (20 if broad_mode else 1))
@@ -1061,8 +1100,12 @@ def _discover_sources_core(
                     time.sleep(_REQUEST_DELAY)
 
     if lever_cfg.get("enabled", True) and platforms.get("lever", True):
-        lever_companies = list(lever_cfg.get("companies") or []) or merge_harvested(
-            _load_country_seeds(load_lever_companies, country), "lever", country
+        lever_companies = _configured_or_seeded(
+            lever_cfg.get("companies"),
+            load_lever_companies,
+            "lever",
+            country,
+            seed_lists_enabled,
         )
         for company in lever_companies:
             try:
@@ -1077,8 +1120,15 @@ def _discover_sources_core(
 
     # Built In NYC reads New York. A profile outside the United States pays for
     # those requests and can never keep what comes back.
-    if builtin_cfg.get("enabled", True) and str(country or "").strip().upper() in ("", "US"):
-        categories = list(builtin_cfg.get("categories") or []) or load_builtin_categories()
+    if builtin_cfg.get("enabled", False) and str(country or "").strip().upper() in ("", "US"):
+        categories = list(builtin_cfg.get("categories") or [])
+        if not categories and seed_lists_enabled:
+            categories = load_builtin_categories()
+        if not categories:
+            log.info(
+                "Built In NYC: no categories configured; add sources.builtinnyc.categories "
+                "or enable sources.seed_lists.enabled."
+            )
         detail_pages = bool(builtin_cfg.get("detail_pages", False))
         for category in categories:
             try:
@@ -1096,7 +1146,7 @@ def _discover_sources_core(
     # prints local words, which is why the locale titles go first: an English
     # canonical asks a Spanish-language site the wrong question.
     computrabajo_cfg = sources_config.get("computrabajo", {}) or {}
-    if computrabajo_cfg.get("enabled", True) and computrabajo_base_url(country):
+    if computrabajo_cfg.get("enabled", False) and computrabajo_base_url(country):
         city = str(computrabajo_cfg.get("city") or "").strip() or computrabajo_city(location, country)
         queries = [
             str(term).strip() for term in (computrabajo_cfg.get("queries") or []) if str(term).strip()

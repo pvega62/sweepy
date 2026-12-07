@@ -21,12 +21,12 @@ def test_candidates_are_read_with_their_sector(tmp_path):
         "# a comment\n"
         "target | Target | retail\n"
         "\n"
-        "mountsinai | Mount Sinai | healthcare\n",
+        "mountsinai | Mount Sinai | healthcare | MountSinaiCareers\n",
     )
     rows = probe.load_candidates(path)
-    assert [(row.token, row.label, row.sector) for row in rows] == [
-        ("target", "Target", "retail"),
-        ("mountsinai", "Mount Sinai", "healthcare"),
+    assert [(row.token, row.label, row.sector, row.site) for row in rows] == [
+        ("target", "Target", "retail", ""),
+        ("mountsinai", "Mount Sinai", "healthcare", "MountSinaiCareers"),
     ]
 
 
@@ -45,7 +45,13 @@ def test_site_candidates_fill_the_token_and_never_repeat():
     assert "External" in sites
     assert "acmecareers" in sites
     assert "AcmeCorpCareers" in sites
+    assert "AcmeCorpExternalCareerSite" in sites
     assert len(sites) == len(set(sites))
+
+
+def test_exact_site_hint_is_tried_before_common_names():
+    sites = probe.site_candidates("acme", "Acme Corp", "CorporateCareers")
+    assert sites[0] == "CorporateCareers"
 
 
 def test_the_camel_case_site_uses_the_employer_own_spelling():
@@ -87,6 +93,22 @@ def test_the_first_answering_board_wins(monkeypatch):
     found = probe.probe_candidate(candidate)
     assert found["board"] == "acme.wd1/Careers"
     assert found["count"] == 88
+
+
+def test_candidate_site_hint_is_used_for_the_probe(monkeypatch):
+    seen = []
+
+    def fake_attempt(board, timeout=6.0):
+        seen.append(board)
+        if board == "acme.wd5/CorporateCareers":
+            return 88, "ok"
+        return None, "http"
+
+    monkeypatch.setattr(probe, "_attempt", fake_attempt)
+    candidate = probe.Candidate("acme", "Acme", "finance", "CorporateCareers")
+    found = probe.probe_candidate(candidate)
+    assert found["board"] == "acme.wd5/CorporateCareers"
+    assert seen[0] == found["board"]
 
 
 def test_a_candidate_with_no_board_returns_none(monkeypatch):

@@ -61,6 +61,8 @@ resume:
     - ["third-party logistics", "3PL", "3pl"]
 
 sources:
+  seed_lists:
+    enabled: true
   jobspy:
     # LinkedIn carries most supervision roles. Indeed and ZipRecruiter block
     # this machine at the moment; the report records that as a gap.
@@ -74,7 +76,7 @@ sources:
   # ``country: us`` skips overseas postings before fetching any descriptions.
   smartrecruiters:
     enabled: true
-    slugs: []           # empty falls back to data/sources/smartrecruiters_slugs.txt
+    slugs: []           # uses the curated list because this profile opts in above
     country: us
 
   # Verified live on 2026-12-01: each board answers and lists operations roles.
@@ -83,8 +85,8 @@ sources:
     boards: ["flexport", "project44", "instacart"]
     discovery: standard
 
-  # The bundled seeds are tech and law employers, so they add requests without
-  # adding warehouse postings. Turn these back on when you have slugs to add.
+  # The bundled lists for these readers add requests without warehouse postings.
+  # Add named employer boards and enable the reader when you have slugs to add.
   # Workday is the same story: its 36 American seeds hold no distribution
   # employer, so this profile names no board and the reader stays off.
   ashby:

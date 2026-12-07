@@ -59,19 +59,9 @@ def test_interview_questions_name_the_profile_field_they_write():
 def test_interview_defaults_keep_the_boards_a_new_profile_searches():
     questions = {question["id"]: question for question in server.interview_questions()}
 
-    assert questions["platforms"]["default"]["ats"] == [
-        "greenhouse",
-        "ashby",
-        "lever",
-        "workable",
-        "workday",
-        "smartrecruiters",
-        "personio",
-        "recruitee",
-        "rippling",
-        "builtinnyc",
-        "computrabajo",
-    ]
+    assert questions["platforms"]["default"] == {
+        "jobspy": ["linkedin", "indeed", "glassdoor", "zip_recruiter"]
+    }
     assert questions["formats"]["default"] == ["pdf", "csv"]
     assert questions["titles"]["default"] == []
 
@@ -91,7 +81,7 @@ def test_profile_interview_questions_seeds_from_a_saved_profile(tmp_path, monkey
     assert questions["titles"]["default"] == ["UX Writer", "Content Designer"]
     assert questions["platforms"]["default"] == {
         "jobspy": ["indeed"],
-        "ats": ["greenhouse", "locale_boards"],
+        "ats": ["locale_boards"],
     }
     assert "create_profile_from_interview" in data["guidance"]
 

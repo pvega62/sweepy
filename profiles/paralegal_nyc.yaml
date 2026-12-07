@@ -29,6 +29,8 @@ resume:
 # profile names the firms and legal vendors it verified, and leaves every other
 # seed reader off so a sweep never pays for software or retail postings.
 sources:
+  seed_lists:
+    enabled: false
   enabled: [jobspy, ats]
   jobspy:
     sites: [linkedin, indeed, glassdoor, zip_recruiter]

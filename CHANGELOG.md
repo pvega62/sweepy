@@ -2,6 +2,23 @@
 
 Sweepy records every change in this file. It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) for the format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for the version numbers.
 
+## [4.1.0] - 2026-12-05
+
+### Added
+- **Seedless universal defaults**: New profiles now default to `sources.seed_lists.enabled: false`, removing dependence on bundled employer seed files while preserving legacy seed behavior for existing profiles.
+- **Explicit board and country-based discovery**: Named employer board IDs and country-specific national boards (`locale_boards`, 21 boards across 15+ markets) run without seed lists.
+- **Built In NYC category guard**: Built In NYC's bundled category-file fallback now requires `sources.seed_lists.enabled: true`; explicitly configured categories still work without seed lists.
+
+### Changed
+- `engine/sweep_config.py`: Centralized `seed_lists` opt-in, legacy-profile inference, direct-target checks, and country-based board selection.
+- `engine/discovery.py`: Guarded seed fallbacks, Built In NYC category fallback, and country-incompatible JobSpy filtering (no longer restores default sites after country filtering removes all selected sites).
+- `engine/config.py`: Seedless new-profile defaults (`sources.seed_lists.enabled: false`) and wizard round-trip preservation when `seed_lists` is absent on existing profiles.
+- `server.py`: Seedless MCP profile defaults and accurate reporting of configured boards (excluding employer readers with no configured targets when seed lists are disabled).
+- `README.md` and localized documentation: Updated `README.md`, 6 standalone `readme/README.<locale>.md` translations, and Docusaurus Sweepy pages across 6 locales (`ar`, `es`, `fr`, `hi`, `ja`, `zh`) to document seedless source behavior and market coverage limits.
+
+### Fixed
+- Spanish register (`usted` -> `tú`) and Hindi script coverage across localized Sweepy documentation.
+
 ## [4.0.0] - 2026-12-02
 
 ### Added

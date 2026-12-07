@@ -88,7 +88,12 @@ with contextlib.redirect_stdout(sys.stderr):
         seed_catalog,
         site_timeout,
     )
-    from engine.sweep_config import default_engine_config, normalize_sources, validate_sources
+    from engine.sweep_config import (
+        default_engine_config,
+        native_reader_has_targets,
+        normalize_sources,
+        validate_sources,
+    )
     from engine.timefmt import normalize_stamp, resolve_timezone
     from engine.tracking import load_previous, tracking_enabled
     from swee import result_stem, run_sweep_pipeline
@@ -162,9 +167,9 @@ def _default_mcp_sources_config() -> tuple[dict, dict]:
     not_enabled = {}
     for name, info in ENGINE_CATALOG.items():
         if name == "openroles":
-            # The curated list costs one request per board, so a sweep built
-            # without a choice leaves OpenRoles off until a profile asks for it.
-            not_enabled[name] = "off by default; enable it to read the curated board list"
+            not_enabled[name] = (
+                "off by default; name company slugs or explicitly enable curated seed lists"
+            )
             continue
         if info.core:
             # A core engine that cannot run on its defaults, such as free_api
@@ -184,7 +189,7 @@ def _default_mcp_sources_config() -> tuple[dict, dict]:
             not_enabled[name] = "; ".join(errors)
             continue
         enabled.append(name)
-    return {"enabled": enabled}, not_enabled
+    return {"enabled": enabled, "seed_lists": {"enabled": False}}, not_enabled
 
 
 def _allow_external_writes() -> bool:
@@ -593,15 +598,26 @@ def _boards_in_use(profile_data: dict, runtime: dict) -> dict:
     if "jobspy" in runtime["enabled"]:
         used["jobspy"] = list(runtime["engines"]["jobspy"].get("sites") or [])
     if "ats" in runtime["enabled"]:
-        ats = [
-            key
-            for key in ("greenhouse", "ashby", "lever", "workable", "workday")
-            if platforms.get(key, True)
-        ]
         sources = runtime["engines"]["ats"].get("sources") or {}
-        for key in ("builtinnyc", "computrabajo"):
-            if (sources.get(key) or {}).get("enabled", True):
+        seed_lists_enabled = bool((sources.get("seed_lists") or {}).get("enabled", False))
+        ats = []
+        for key in ("greenhouse", "ashby", "lever", "workable", "workday"):
+            config = sources.get(key) or {}
+            if (
+                platforms.get(key, True)
+                and config.get("enabled", True)
+                and (seed_lists_enabled or native_reader_has_targets(key, config))
+            ):
                 ats.append(key)
+        builtin = sources.get("builtinnyc") or {}
+        if (
+            builtin.get("enabled", False)
+            and (seed_lists_enabled or builtin.get("categories"))
+        ):
+            ats.append("builtinnyc")
+        computrabajo = sources.get("computrabajo") or {}
+        if computrabajo.get("enabled", False):
+            ats.append("computrabajo")
         if (sources.get("locale_boards") or {}).get("enabled", False):
             ats.append("locale_boards")
         used["ats"] = ats
@@ -904,7 +920,11 @@ def _resume_payload(profile: Optional[dict] = None, include_text: bool = True) -
 
 def _latest_sweep_json(results_dir: str, profile_stem: Optional[str]) -> Optional[str]:
     pattern = os.path.join(results_dir, f"{profile_stem}_*.json" if profile_stem else "*.json")
-    matches = [p for p in glob.glob(pattern) if not p.endswith("_export.json")]
+    matches = [
+        p
+        for p in glob.glob(pattern)
+        if os.path.basename(p) != _SESSION_FILENAME and not p.endswith("_export.json")
+    ]
     if not matches:
         return None
     return max(matches, key=os.path.getmtime)
@@ -918,6 +938,25 @@ def _quiet_stdout():
 
 def _session_path(results_dir: str) -> str:
     return os.path.join(results_dir, _SESSION_FILENAME)
+
+
+def _active_session_profile_stem(results_dir: str) -> Optional[str]:
+    if _session_stem and _session.all():
+        return _session_stem
+
+    path = _session_path(results_dir)
+    if not os.path.exists(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+    if not isinstance(payload, dict):
+        raise ValueError(f"Invalid Sweepy session file: {path}")
+    profile_stem = payload.get("profile_stem")
+    if profile_stem is not None and (
+        not isinstance(profile_stem, str) or not profile_stem.strip()
+    ):
+        raise ValueError(f"Invalid profile_stem in Sweepy session file: {path}")
+    return profile_stem
 
 
 def _persist_session(results_dir: Optional[str]) -> None:
@@ -966,11 +1005,22 @@ def _load_session(results_dir: str) -> bool:
 def _resolve_session(results_dir: str, profile_stem: Optional[str]) -> None:
     """Ensure the in-memory session reflects the request, loading from disk only when needed."""
     global _session_dir
-    if profile_stem is None and _session.all():
+    if _session.all() and profile_stem is None:
         return
+    if _session.all() and profile_stem == _session_stem:
+        return
+
     resolved_dir = _resolve_read_path(results_dir, must_exist=True)
-    _load_session(resolved_dir)
+    loaded = _load_session(resolved_dir)
+    if not loaded and profile_stem is not None:
+        raise ValueError(f"No persisted session found for profile {profile_stem!r}.")
     _session_dir = resolved_dir
+    if profile_stem is not None and profile_stem != _session_stem:
+        available = _session_stem or "none"
+        raise ValueError(
+            f"Requested profile {profile_stem!r} does not match the persisted "
+            f"session profile {available!r}."
+        )
 
 
 def _sorted_cards() -> List[dict]:
@@ -1354,9 +1404,10 @@ def engine_catalog(
 
     Call this before you choose engines for a profile. The tool reports the evidence
     and makes no choice: install state, credential readiness, country and state
-    coverage, seed counts for the profile's country, and what the profile already
-    searches. OpenRoles reports its ``seeded_boards``: the curated list it reads when
-    a profile names no companies, so you do not have to ask the user for slugs.
+    coverage, optional seed counts for the profile's country, and what the profile
+    already searches. OpenRoles reports its ``seeded_boards`` as an optional
+    supplement; a profile reads them only when it enables ``sources.seed_lists``.
+    Otherwise, ask the user for company slugs.
     Weigh that evidence yourself, then call ``configure_engines`` or pass
     ``engines``, ``boards``, and ``locale_sites`` to ``create_profile``.
 
@@ -1729,6 +1780,7 @@ def create_profile(
         engine_notes = {}
         if sources_config:
             profile_data["sources"] = dict(sources_config)
+            profile_data["sources"].setdefault("seed_lists", {"enabled": False})
             runtime = normalize_sources(profile_data)
             errors = validate_sources(
                 {engine: runtime["engines"][engine] for engine in runtime["enabled"]}
@@ -2247,12 +2299,15 @@ def get_results(
     limit: int = 10,
 ) -> str:
     """
-    Retrieves the latest sweep results and report artifacts. Scores labeled KEYWORD
-    OVERLAP are deterministic first-pass scores, not LLM-assessed matches. For a normal
-    job-search request, use get_jobs and submit LLM judgments before presenting results.
+    Retrieves sweep results and report artifacts. By default, it follows the active
+    session's profile when one exists; otherwise it retrieves the latest sweep. Scores
+    labeled KEYWORD OVERLAP are deterministic first-pass scores, not LLM-assessed matches.
+    For a normal job-search request, use get_jobs and submit LLM judgments before
+    presenting results.
 
     Args:
-        profile_stem: Optional profile identifier to filter results (e.g. 'pedro_writer'). If omitted, retrieves latest.
+        profile_stem: Optional profile identifier to filter results (e.g. 'pedro_writer').
+            If omitted, follows the active session profile when available.
         results_dir: Results directory (default 'results').
         limit: Number of top scored roles to return in the list (default 10, clamped to 1..100).
 
@@ -2262,7 +2317,8 @@ def get_results(
     try:
         resolved_dir = _resolve_read_path(results_dir, must_exist=True)
         effective_limit = max(1, min(int(limit), 100))
-        latest_json = _latest_sweep_json(resolved_dir, profile_stem)
+        selected_profile = profile_stem or _active_session_profile_stem(resolved_dir)
+        latest_json = _latest_sweep_json(resolved_dir, selected_profile)
         if latest_json is None:
             return _err("No sweep result JSON files found.")
 
@@ -2274,6 +2330,7 @@ def get_results(
 
         summary = {
             "result_file": latest_json,
+            "profile_stem": selected_profile,
             "pdf_report": f"{base_name}.pdf" if os.path.exists(f"{base_name}.pdf") else None,
             "csv_report": f"{base_name}.csv" if os.path.exists(f"{base_name}.csv") else None,
             "total_roles": len(roles),
@@ -2589,6 +2646,7 @@ def get_jobs(
 
     Args:
         profile_stem: Optional profile identifier to load a persisted session from disk.
+            An explicit value must match the saved or current session profile.
         results_dir: Results directory holding report_session.json (default 'results').
         limit: Optional number of cards to return (None returns all).
         needs_description: Optional filter. ``True`` returns only cards whose posting body

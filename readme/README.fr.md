@@ -42,9 +42,9 @@ Sweepy est un outil gratuit qui recherche sur les sites d’emploi et évalue ch
 
 ## <a name="features"></a>Fonctionnalités
 
-- **Effectue des recherches dans de nombreux endroits en même temps.** Collecte les offres d’emploi provenant de Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Personio, Rippling, Built In NYC, ainsi que des plateformes nationales situées à Singapour, en Allemagne, en Suède, au Royaume-Uni, au Canada, en Colombie, au Brésil, aux Émirats arabes unis, au Nigéria, au Ghana, au Kenya, en Afrique du Sud, en Tunisie, en Australie et en Nouvelle-Zélande, et de LinkedIn. Aucun de ces services n’exige de compte, de clé API ou de souscription payante.
+- Les recherches sont menées dans les sources soutenues. Les nouveaux profils sont analysés à l’aide de JobSpy ainsi que des plateformes nationales disponibles pour le pays de recherche. Il est également possible d’ajouter des listes d’employeurs spécifiques ou de choisir des listes sélectionnées pour les lecteurs d’outils de recrutement automatisés (ATS) tels que Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Personio et Rippling. Les flux publics et les agrégateurs optionnels permettent d’accéder à davantage de sources. La couverture du marché du travail varie selon le pays et la source ; Sweepy ne prétend pas offrir une couverture complète du marché du travail.
 - **Restez dans votre zone de recherche.** Indiquez une ville, un État, une liste de lieux, ou un code postal accompagné d’un rayon. Sweepy exclut les offres dont l’emplacement se trouve en dehors de cette zone et affiche le nombre d’offres éliminées. Laissez tous les autres paramètres de recherche par défaut ; la recherche couvre alors l’ensemble du pays.
-- **Fonctionne en dehors des États-Unis.** Toute paysée répertoriée dans le gazetteer GeoNames est prise en charge : `London, UK`, `Santo Domingo, Dominican Republic`, `Kowloon, Hong Kong`, `Timbuktu, Mali`. Le rayon de recherche est exprimé en kilomètres ; les codes postaux (ZIP) n’ont pas de signification dans ce contexte. Chaque requête est envoyée vers le site Indeed correspondant au pays concerné. Pour savoir quels pays sont couverts par Indeed, consultez la section [En dehors des États-Unis](#outside-the-united-states) ; pour connaître les modifications à apporter au profil en cas d’utilisation à l’étranger, consultez les [Précautions relatives aux paramètres régionaux](https://pvega62.github.io/software/fr/docs/sweepy/locale-caveats).
+- **Fonctionne en dehors des États-Unis.** Toute paysée répertoriée dans le gazetteer GeoNames est prise en charge : `London, UK`, `Santo Domingo, Dominican Republic`, `Kowloon, Hong Kong`, `Timbuktu, Mali`. Le rayon de recherche est exprimé en kilomètres ; les codes postaux (ZIP) n’ont pas de signification dans ce contexte. Chaque requête est envoyée vers le site Indeed correspondant au pays concerné. Pour savoir quels pays sont couverts par Indeed, consultez la section [En dehors des États-Unis](#outside-the-united-states) ; pour connaître les modifications à apporter au profil en cas d’utilisation à l’étranger, consultez la section [Précautions relatives aux paramètres régionaux](https://pvega62.github.io/software/fr/docs/sweepy/locale-caveats).
 - **Remplissez la liste des titres pour votre champ.** Les noms des 23 grands groupes SOC sont indiqués par `search.sectors` ; Sweepy recherche les titres de ce champ et reconnaît leurs noms de rôle. Le secteur 53 envoie sept requêtes et reconnaît 37 rôles ; l’ensemble du catalogue envoie 190 requêtes et reconnaît 1 005 rôles.
 - **Continue à fonctionner même en cas de défaillance d’un composant.** Chaque composant du système dispose d’un délai d’attente (timeout) ainsi que d’un mécanisme de protection contre les erreurs (circuit breaker). La défaillance d’un seul point de terminaison (endpoint) ne peut ni ralentir l’exécution des tâches ni provoquer la répétition d’une même demande plus de cinq fois.
 - **Ajoute plus de moteurs de recherche d’emploi sur demande.** Installez HireHunt, openroles ou jobdrop à l’aide de l’assistant sans quitter le terminal. Chaque moteur proposé est gratuit.
@@ -55,7 +55,7 @@ Sweepy est un outil gratuit qui recherche sur les sites d’emploi et évalue ch
 - **Vous dirige vers le CV approprié.** Chaque offre d’emploi est envoyée vers la section du CV conçue pour ce poste, et la fiche correspondante est ensuite marquée par une étiquette de couleur.
 - **Votre portfolio fait partie de chaque décision.** Indiquez le chemin vers votre portfolio en ligne, ou un fichier local au format PDF, Word, Markdown, texte, ou HTML. Chaque élément du portfolio est listé dans la fiche correspondante. Lorsque vous postulez pour plusieurs types de postes, conservez un portfolio distinct pour chaque CV.
 - **Crée un rapport utilisable.** Produit un fichier PDF présentant des informations sur chaque poste, avec des liens cliquables, ainsi que des fichiers CSV et JSON pour votre suivi personnel.
-- **Convertissez le fichier CSV en un outil de suivi des candidatures.** Le fichier CSV se termine par les valeurs `date_applied`, `status`, `interview_stage`, `offer_amount`, `offer_date`, `follow_up_date`, `contact` et `notes`. Remplissez-les à l’aide d’Excel, de Google Sheets ou de Notion. Sweepy copie vos données dans les analyses ultérieures du même profil. Le fichier PDF fournit une liste triée des offres d’emploi, chaque offre étant accompagnée d’un lien pour postuler. Le tableau électronique conserve les informations concernant chaque offre au-delà du nombre maximal de lignes autorisé par le format PDF et enregistre vos actions sur chacune d’entre elles. Pour désactiver la visualisation des colonnes, utilisez la valeur `export.tracking: false`.
+- **Convertissez le fichier CSV en un outil de suivi des candidatures.** Le fichier CSV se termine par les valeurs `date_applied`, `status`, `interview_stage`, `offer_amount`, `offer_date`, `follow_up_date`, `contact` et `notes`. Remplissez-les à l’aide d’Excel, de Google Sheets ou de Notion. Sweepy copie vos données dans les analyses ultérieures du même profil. Le fichier PDF fournit une liste triée des offres d’emploi, avec des liens pour postuler pour chacune d’entre elles. Le tableau électronique conserve les informations concernant chaque offre au-delà du nombre maximal de lignes autorisé par le format PDF et enregistre vos actions sur chaque offre. Pour désactiver la visualisation des colonnes, utilisez la valeur `export.tracking: false`.
 
 ## <a name="quick-start"></a>Début rapide
 
@@ -70,9 +70,33 @@ sweepy
 
 `pip install -e .` installe toutes les dépendances essentielles et enregistre la commande `sweepy` dans le dossier contenant vos scripts Python. Réouvrez votre terminal pour que celui-ci prenne en compte ce dossier. Exécutez `sweepy` pour lancer l’assistant d’installation, ou ajoutez une option de commande comme `sweepy --run`. Vous pouvez également exécuter le script directement avec `python swee.py`.
 
+### <a name="check-changes-before-pushing"></a>Vérifiez les modifications avant de les mettre en ligne
+
+Installez les outils de test une seule fois :
+
+```bash
+python -m pip install -r requirements.txt -r requirements-dev.txt
+```
+
+Activer le hook de pré-envoi pour ce processus d’achat (pre-push hook).
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Sur macOS ou Linux, exécutez également `chmod +x .githooks/pre-push`.
+
+Avant chaque mise à jour (« push »), le hook :
+
+- Exécute le programme Ruff.
+- Exécute l’ensemble de la suite de tests avec une couverture complète.
+- L’envoi est arrêté si l’une des vérifications échoue.
+
+GitHub Actions vérifie également les versions 3.10, 3.11 et 3.12 de Python sur Ubuntu.
+
 Cette commande vous permet d’accéder aux quatre moteurs intégrés. L’assistant vous propose les trois moteurs optionnels lorsque vous en avez besoin, et vous n’avez jamais à installer manuellement un second fichier de configuration.
 
-Pour faire apparaître tous les moteurs compatibles en premier lieu, ajoutez un paramètre (une « bannière ») à la même commande.
+To pull every compatible engine up front instead, add one flag to the same command:
 
 ```bash
 pip install -e ".[all-engines]"
@@ -86,7 +110,7 @@ Un rayon situé en dehors des États-Unis est représenté par `data/geo/cities.
 python tools/fetch_geo_data.py --all
 ```
 
-`--all` désigne également les fichiers ZIP et les informations sur les villes utilisées par les systèmes américains de géolocalisation. Ces éléments ne doivent pas être inclus dans le résultat final. Pour les chemins de fichier américains, il faut faire appel aux tables correspondantes contenant les données sur les pays et les villes jusqu’à ce que celles-ci soient disponibles.
+`--all` désigne également les fichiers ZIP et les fichiers contenant des informations sur les villes utilisés aux États-Unis. Ces deux types de fichiers ne doivent pas être pris en compte dans le processus de validation. En cas d’absence de données pertinentes, le système recourt aux tables contenant les informations sur les pays et les villes américaines.
 
 Lancement de `sweepy` ouvre l’interface de l’assistant basée sur des « tuiles ». Utilisez les touches directionnelles pour naviguer entre **Démarer la recherche**, **Créer un profil**, ** charger un profil**, **Paramètres de recherche**, **Boîte à outils de Sweepy** et **Quitter Sweepy**, puis appuyez sur Entrée. Les sous-titres des tuiles indiquent clairement l’action à effectuer (par exemple : **Lancez votre recherche d’emploi maintenant** ou **Ouvrez une recherche que vous avez enregistrée**). La fonction ** Charger un profil** vous permet de sélectionner un profil déjà enregistré pour la prochaine recherche. La boîte à outils contient des outils pour modifier le profil, gérer le moteur de recherche, consulter les journaux d’erreur, obtenir de l’aide, afficher les journaux récents, convertir des documents et mettre à jour l’application. La fonction **Créer un profil** vous demande de saisir votre nom, les postes ciblés, votre localisation et l’emplacement de votre CV. L’assistant enregistre le profil une fois que vous avez terminé. Appuyez sur `sweepy --setup --profile profiles/your_profile.yaml` pour modifier directement un profil.
 
@@ -100,7 +124,7 @@ sweepy --update
 
 Sweepy vérifie votre répertoire distant Git et effectue une mise à jour rapide (« fast-forward »). Il réinstalle automatiquement le fichier `requirements.txt` ainsi que tous les autres modules optionnels que vous avez déjà installés. Il refuse de modifier un répertoire Git contenant des modifications non committées. Pour vérifier une nouvelle version sans rien changer, utilisez plutôt la commande `sweepy --check-update`.
 
-Ensuite, exécutez votre première analyse (sweep).
+Faites ensuite votre première analyse (sweep).
 
 ```bash
 sweepy --run
@@ -115,7 +139,7 @@ sweepy --run --no-dedupe
 sweepy --profile profiles/your_profile.yaml --no-dedupe
 ```
 
-Par défaut, Sweepy conserve une seule publication lorsque différents forums affichent le même titre normalisé, la même entreprise et la même localisation. L’outil `run_sweep` du Model Context Protocol (MCP) accepte l’option `deduplicate=false` pour effectuer cette suppression de doublons à chaque exécution.
+By default, Sweepy keeps one posting when different boards list the same normalized title, company, and location. The Model Context Protocol (MCP) `run_sweep` tool accepts `deduplicate=false` for the same per-run override.
 
 Sweepy masque également les offres d’emploi issues de analyses précédentes. Revoyez-les ou recommencez l’analyse.
 
@@ -168,10 +192,10 @@ Une analyse (sweep) dure de 30 à 90 secondes. Sweepy affiche son avancement au 
 
 ## <a name="what-you-get"></a>Ce que vous obtenez
 
-Chaque exécution enregistre des fichiers datés dans le dossier `results/`. Les rapports précédents restent à leur place. Une analyse effectuée via MCP ajoute le suffixe `mcp` au nom du fichier (comme illustré à `paralegal_nyc_mcp_2026-10-27-223115.pdf`). La date est affichée selon l’heure de l’ordinateur utilisé. Définissez `export.timezone` pour nommer les fichiers selon une autre zone horaire.
+Chaque exécution enregistre des fichiers datés dans le dossier `results/`. Les rapports précédents restent à leur place. Une analyse effectuée via MCP ajoute le suffixe `mcp` au nom du fichier (comme illustré dans l’exemple `paralegal_nyc_mcp_2026-10-27-223115.pdf`). La date est affichée selon l’heure de l’ordinateur utilisé. Vous pouvez modifier la valeur de `export.timezone` pour que les fichiers soient nommés selon une autre zone horaire.
 
 - Un rapport sous format PDF. Une fiche par poste, classée selon le score de correspondance, incluant le salaire, les avantages et un lien pour postuler.
-- Un fichier CSV. Chaque champ de la fiche, le contenu complet de l’offre d’emploi, ainsi que huit colonnes permettant de suivre l’avancement du processus de recrutement sont copiés par Sweepy lors des analyses ultérieures. Ouvrez ce fichier avec Excel, Google Sheets ou Notion. Définissez la valeur de `export.description_chars` comme un nombre positif si vous souhaitez des fichiers plus légers. Le contenu supprimé est signalé dans une note à la fin du fichier.
+- Un fichier CSV. Chaque champ de la fiche, le contenu complet de l’offre d’emploi, ainsi que huit colonnes permettant de suivre l’avancement du processus de recrutement sont copiés par Sweepy lors des analyses ultérieures. Ouvrez ce fichier avec Excel, Google Sheets ou Notion. Définissez la valeur de `export.description_chars` comme un nombre positif si vous souhaitez des fichiers plus légers. Le contenu supprimé est signalé par une note indiquant le nombre de caractères omis.
 - Un fichier JSON. Les mêmes données dans un format lisible par d’autres outils.
 
 Ouvrez le [fichier PDF d'exemple](../docs/sample_report.pdf), ou visualisez [la page 1 sous forme d'image](../docs/sample_report.png).
@@ -210,7 +234,7 @@ Ou ouvrez l’assistant et sélectionnez **Sweepy’s Toolbox**, puis **Download
 
 `free_api` lit six points de terminaison (endpoints) qui répondent toutes par des informations publiques : Remotive, RemoteOK, Arbeitnow, Jobicy, Himalayas et Working Nomads. Aucun mot de passe, aucun compte, aucun navigateur requis. Une seule demande par flux (feed) par analyse. Jobicy utilise le titre de la recherche comme paramètre `tag`. Les cinq autres points de terminaison affichent une liste de postes récents préétablie.
 
-Le moteur de recherche se lance. Mesure effectuée le 01/12/2026 : 542 offres ont été lues, aucune ne correspondait aux quatorze titres de poste pour rédacteurs techniques ni aux sept titres de poste pour personnes travaillant en entrepôt recherchés par ces profils. La même recherche a retourné 170 correspondances pour des postes dans les domaines de l’ingénierie, du design et du marketing, chacun avec un descriptif complet. Activez-le si vos titres de poste correspondent à ces catégories.
+Le moteur de recherche se lance. Mesure effectuée le 01/12/2026 : 542 offres ont été lues, aucune ne correspondait aux quatorze postes de rédacteur technique ni aux sept postes de gestionnaire de stockage recherchés par ces profils. La même recherche a retourné 170 correspondances pour des postes dans les domaines de l’ingénierie à distance, du design et du marketing, chacun avec des informations complètes. Activez-le si vos postes correspondent à ces catégories.
 
 ```yaml
 sources:
@@ -223,7 +247,7 @@ Deux limites proviennent des éditeurs, et non de Sweepy : Remotive publie au to
 
 ### <a name="keyed-aggregators"></a>Agrégateurs de données clés
 
-`keyed_api` mentionne quatre agrégateurs qui proposent une clé d’accès gratuite : Adzuna, Jooble, USAJobs et Findwork. Adzuna indexe les offres d’emploi dans dix-neuf pays, avec des plafonds de salaire spécifiés. Jooble met en réseau des milliers d’annonces d’employeurs. USAJobs recense toutes les offres fédérales, que aucun autre outil ne prend en charge. Findwork indexe les postes de travail à distance.
+`keyed_api` mentionne quatre agrégateurs qui proposent une clé d’accès gratuite : Adzuna, Jooble, USAJobs et Findwork. Adzuna indexe les offres d’emploi dans dix-neuf pays, avec des plafonds de salaire spécifiés. Jooble met en réseau des milliers d’offres proposées par des employeurs. USAJobs recense toutes les offres fédérales, que aucun autre agrégateur ne prend en charge. Findwork indexe les postes de travail à distance.
 
 La clé est stockée dans une variable d’environnement, jamais dans un profil. Un profil désigne le service lui-même. L’outil « sweep » lit cette variable. Il faut la définir une seule fois pour toute la session.
 
@@ -241,7 +265,7 @@ sweepy --check-keys
 
 USAJobs envoie un e-mail contenant la clé requise, et son point de terminaison (endpoint) exige l’adresse que vous avez fournie, avec le symbole `USAJOBS_EMAIL` à côté de `USAJOBS_API_KEY`. Un couple manquant ou incohérent entraîne une réponse de type `401`.
 
-`sweepy --check-keys` affiche une ligne pour chaque service : soit `ready (ADZUNA_APP_ID, ADZUNA_APP_KEY)`, soit la variable qui est encore nécessaire, accompagnée du lien d’inscription. Il ne produit jamais de paire clé/valeur.
+`sweepy --check-keys` affiche une ligne pour chaque service : soit `ready (ADZUNA_APP_ID, ADZUNA_APP_KEY)`, soit la variable qui est encore nécessaire, accompagnée du lien d’inscription. Il n’affiche jamais de paires clé-valeur.
 
 `sweepy --check-keys --live` va plus loin : il demande à chaque service prêt à être utilisé de fournir trois enregistrements réels, puis affiche les données retournées par ces services (`USAJobs: key accepted, 3 rows for 'administrative'`, `USAJobs: key rejected` ou `USAJobs: call limit reached (429)`). Un clé qui existe dans l’environnement ne correspond pas aux critères requis par le service ; en cas de refus, cela est signalé pendant l’opération comme une lacune dans la couverture des données.
 
@@ -254,11 +278,23 @@ sources:
     providers: [adzuna, usajobs]
 ```
 
-Un profil qui désigne un service dont la variable n’est pas définie s’arrête avant la première demande et affiche la variable ainsi que la page d’enregistrement. Un mot de passe rejeté par le service, ou l’atteinte d’une limite de demandes quotidiennes, entraîne une interruption temporaire du processus ; le balayage des autres services se poursuit alors. Le moteur démarre sans aucune clé définie, et dans ce cas, aucune demande n’est envoyée.
+Un profil qui désigne un service dont la variable n’est pas définie s’arrête avant la première demande et affiche la variable ainsi que la page de connexion. Un mot de passe rejeté par le service, ou l’atteinte d’une limite de demandes quotidiennes, entraîne une interruption temporaire du processus ; le balayage des autres services se poursuit alors. Le moteur commence son fonctionnement sans aucune clé définie, ce qui signifie qu’aucune demande n’est envoyée au début.
 
 ### <a name="ats-seed-lists"></a>Listes de sélection pour ATS
 
-Neuf lecteurs natifs conservent un fichier de référence sous la balise `data/sources/` : Greenhouse, Ashby, Lever, Workable, SmartRecruiters, Workday, Personio et Rippling. Chaque fichier contient une ligne pour chaque employeur, et aucun d’entre eux n’a besoin d’une clé pour être lu.
+Neuf outils de lecture proposent des listes d’employeurs optionnelles sous `data/sources/` : Greenhouse, Ashby, Lever, Workable, SmartRecruiters, Workday, Personio et Rippling. Les nouveaux profils ne contiennent pas ces listes. Pour y inclure des listes sélectionnées par l’utilisateur, indiquez leur nom directement ou définissez la valeur de `sources.seed_lists.enabled: true` comme suit.
+
+Built In NYC utilise des chemins de catégories à la place des noms d’employeurs. Définissez `sources.builtinnyc.categories` pour sélectionner directement ces chemins ; une liste vide affiche `data/sources/builtin_categories.txt` uniquement lorsque les listes de référence sont activées.
+
+```yaml
+sources:
+  seed_lists:
+    enabled: true
+  greenhouse:
+    boards: [] # empty uses the curated list only when seed lists are enabled
+```
+
+Les identifiants des panneaux (board IDs) fonctionnent même lorsque les listes de référence (seed lists) ne sont pas utilisées. Un profil qui choisit de participer n’a pas besoin de clé API pour ces lecteurs.
 
 ```text
 monzo       # 61 postings, UK, GB
@@ -268,28 +304,30 @@ deliveroo   # 197 postings, UK/FR/IE, ALL
 
 Une ligne se termine par le pays auquel elle s’applique ; si l’employeur recrute à travers plusieurs pays, elle est marquée par `ALL`. Un profil contient les lignes spécifiques à son propre pays, ainsi que les lignes marquées par `ALL`. Une analyse effectuée à Sydney ne prend pas en compte les offres disponibles sur les plateformes de recrutement de Berlin. Une ligne non étiquetée est considérée comme étant destinée aux candidats américains pour Workday, et comme étant ouverte à tous les profils pour les plateformes Greenhouse, Ashby, Lever, Workable et SmartRecruiters.
 
-Les listes de candidats proviennent des données collectées, et chaque ligne indique le nombre d’offres d’emploi correspondant à ce candidat. La notation `engine_catalog` affiche le nombre total de candidats recensés pour chaque pays dans le profil concerné.
+Les listes de candidats proviennent des données recueillies, et chaque ligne indique le nombre d’offres d’emploi correspondant à ce candidat. La notation `engine_catalog` affiche le nombre total de candidats pour chaque pays, tenu par le lecteur.
 
 ### <a name="workday-boards"></a>Les panneaux Workday
 
-Le moteur `ats` lit les données provenant de Workday, tandis que le module JSON récupère les informations présentes sur la page des offres d’emploi publiques. `POST /wday/cxs/{tenant}/{site}/jobs` affiche vingt publications par page. et le chemin de détail retourne le corps de la publication sous la forme de JSON. Aucune clé, aucun navigateur, aucune extraction de données des pages web (page scraping). `data/sources/workday_boards.txt` contient les « semences » vérifiées, une ligne par employeur ; chaque ligne n’est inscrite qu’après que le conseil d’administration ait fourni le nombre de postes disponibles.
+Le moteur `ats` lit les données provenant de Workday, tandis que la page des offres d’emploi publiques est récupérée via le moteur JSON. `POST /wday/cxs/{tenant}/{site}/jobs` affiche vingt publications par page. et le chemin de détail retourne le corps de la publication sous la forme de JSON. Aucune clé, aucun navigateur, aucune extraction de données des pages web (page scraping). `data/sources/workday_boards.txt` contient les « semences » vérifiées, une ligne par employeur ; chaque ligne n’est inscrite qu’après que le conseil d’administration ait fourni le nombre de postes disponibles.
 
 ```text
 nvidia.wd5/NVIDIAExternalCareerSite   # 2000 postings, tech, NVIDIA
 ```
 
-Les caractères « `limit` » sont affichés en majuscule à partir de la vingtième ligne ; donc chaque fiche coûte un seul appel (une seule requête) par page. La valeur « `total` » indiquée n’est fiable que sur la première page ; c’est pourquoi la pagination s’arrête lorsqu’on atteint un lot vide (c’est-à-dire un lot ne contenant aucune donnée). Définissez `pages` comme représentant les demandes d’échange pour obtenir une couverture adéquate, et `max_details` comme délimitant le nombre de structures qui envoient la liste concernée.
+Les caractères « `limit` » sont affichés en majuscule à partir de la vingtième ligne ; donc chaque carte coûte un seul appel par page. La valeur « `total` » indiquée n’est fiable que sur la première page ; c’est pourquoi la pagination s’arrête lorsqu’on atteint un lot vide (c’est-à-dire un lot ne contenant aucune donnée). Définissez `pages` comme représentant les demandes d’échange pour obtenir une couverture adéquate, et `max_details` comme délimitant le nombre de structures qui envoient la liste concernée.
 
 ```yaml
 sources:
+  seed_lists:
+    enabled: true
   workday:
-    boards: ["nvidia.wd5/NVIDIAExternalCareerSite"]
+    boards: [] # empty uses curated boards because seed_lists is enabled
     pages: 3
     max_details: 15
     max_boards: 40   # seed mode reads the biggest boards first, capped here
 ```
 
-Un tableau plus grand que `pages` × 20 affiche les dernières annonces publiées, qui concernent les postes de travail disponibles cette semaine, et non les fonctions que quelqu’un peut exercer. Pour chaque poste, Sweepy utilise un système de recherche spécifique : `searchText` est le système de recherche côté serveur développé par Workday ; une seule demande suffit pour accéder aux informations correspondantes (même si celles-ci se trouvent loin dans la liste). Les résultats de la recherche sont stockés en mémoire car elle est de type « flou » (c’est-à-dire qu’elle ne prend pas en compte des critères très précis). Un tableau qui ne dépasse pas les limites imposées par l’espace disponible sur la page est lu page par page, comme auparavant. Le fait qu’un employeur soit de petite taille n’entraîne aucun coût supplémentaire en termes de demandes à effectuer. La configuration `search: false` rétablit la lecture des informations uniquement sur la page actuelle, tandis que la configuration `max_searches` limite le nombre de postes affichés par tableau.
+Un tableau plus grand que `pages` × 20 affiche les dernières annonces publiées, qui concernent les postes de travail disponibles cette semaine, et non les fonctions que quelqu’un peut exercer. Pour chaque poste, Sweepy utilise un système de recherche spécifique : `searchText` est le système de recherche côté serveur développé par Workday ; une seule requête suffit pour accéder aux informations correspondantes (même si celles-ci se trouvent loin dans la liste). Les résultats de la recherche sont stockés en mémoire car elle est de type « flou » (c’est-à-dire qu’elle ne prend pas en compte des critères très précis). Un tableau qui ne dépasse pas les limites imposées par l’espace disponible sur la page est lu page par page, comme auparavant. Le fait qu’un employeur soit de petite taille n’entraîne aucun coût supplémentaire en termes de requêtes. La configuration `search: false` rétablit la lecture des informations uniquement sur la page actuelle, tandis que la configuration `max_searches` limite le nombre de postes affichés par tableau.
 
 ```yaml
 sources:
@@ -298,9 +336,9 @@ sources:
     max_searches: 6
 ```
 
-Aucun élément de type `boards` n’étant spécifié dans la liste, le programme Sweepy lit le fichier contenant les données de départ (« seed file »), en commençant par les éléments les plus importants (c’est-à-dire ceux ayant la valeur la plus élevée). La limite maximale pour chaque élément est fixée à `max_boards`, ce qui empêche qu’une longue liste d’éléments ne transforme une seule demande initiale en des centaines de demandes supplémentaires.
+Sans que le paramètre `boards` ne soit spécifié, Sweepy ne lit le fichier de départ (seed file) que lorsque la condition `sources.seed_lists.enabled` est vraie. Il commence par lire le premier site d’emploi de la liste et arrête sa lecture à la position `max_boards` dans la liste des sites à analyser.
 
-Chaque « grain » (ou unité d’information) se termine par le nom du pays pour lequel il sert ; ou par la valeur `ALL` lorsque l’employeur recrute via un organisme de recrutement opérant dans plusieurs pays. Le profil de Londres rassemble à la fois les joueurs britanniques et ceux venus d’autres pays du monde. Le profil de Berlin intègre à la fois les initiatives allemandes et celles de nature mondiale. Cinq conseils d’administration mondiaux sont actifs aujourd’hui : Maersk, Salesforce, Cisco, Intel et PPG. Chacun d’eux a été vérifié grâce à des annonces publiées dans plus d’un pays. Deux sociétés canadiennes, Aviva Canada et BMO, complètent la liste. Avant cela, `load_workday_boards` avait répondu à un profil non américain sans fournir aucune information ; par conséquent, la source de données la plus « profonde » (c’est-à-dire celle contenant le plus d’informations) était vide à l’étranger.
+Each seed ends with the country it serves, or `ALL` when the employer hires through one board in several countries. A London profile keeps the British seeds and the global ones. A Berlin profile keeps the German seeds and the global ones. Five global boards are live today: Maersk, Salesforce, Cisco, Intel, and PPG, each verified with postings from more than one country. Two Canadian boards, Aviva Canada and BMO, complete the set. Before this, `load_workday_boards` answered a non-US profile with nothing, so the deepest keyless source was empty abroad.
 
 ```text
 maersk.wd3/maersk_Careers   # 1208 postings, logistics, Maersk, ALL
@@ -319,7 +357,7 @@ Workday ne publie pas toujours le nom de la ville concernée. Certains employeur
 
 Ajoutez une ligne portant le numéro « 1 » et contenant la commande suivante : `python tools/probe_workday.py "Employer Name"`, qui teste l’extrémité publique (endpoint) et écrit une ligne uniquement si celle-ci répond.
 
-La liste des employeurs est renouvelable et n’est pas gérée manuellement. `data/sources/workday_candidates.txt` contient 278 employeurs américains répartis dans 17 secteurs ; parmi eux, on trouve 64 candidats du secteur public (car les universités publiques et les systèmes de santé publique font partie du gouvernement qui utilise Workday), ainsi que 16 cabinets d’avocats et 11 agences de recrutement. L’analyse vérifie chaque employeur individuellement.
+La liste des employeurs est renouvelable et n’est pas gérée manuellement. La variable `data/sources/workday_candidates.txt` contient 286 employeurs répartis dans 18 secteurs. Parmi eux, on trouve 64 candidats du secteur public (universités et systèmes de santé publique), ainsi que 16 cabinets d’avocats et 11 agences de recrutement. Les lignes relatives aux candidats peuvent inclure le nom exact du site Workday utilisé par ces employeurs lorsque les recherches par nom générique échouent. La vérification des données est effectuée pour chaque employeur.
 
 ```bash
 python tools/probe_workday_seeds.py                 # hunt the candidates not yet seeded
@@ -332,7 +370,7 @@ Environ une réponse sur dix est correcte. C’est le taux d’erreur lorsqu’o
 
 ### <a name="who-a-posting-is-for"></a>À qui s’adresse cette offre d’emploi ?
 
-`include_remote: true` answers whether a job may sit far from the office, not whether it sits on another continent. A posting that names a country other than the profile's own never matches, whatever its workplace, so a New York profile stops receiving `Toronto, Canada (Remote)` and `Remote - EMEA`. The country comes from `search.country` when the profile sets it, as a code (`US`, `GB`) or a name (`United Kingdom` reaches `GB`). Otherwise it comes from the states the area names, and a US state means US. A posting that names only a well-known foreign city, such as `Remote, Hamburg, Berlin, München`, counts as that city's country, unless the same string names a US state: `Berlin, CT` and `Toronto, OH` stay American. A place the parser can't put in any country leaves the gate off, because dropping postings it can't classify would cost a real job.
+Les réponses de type « `include_remote: true` » indiquent simplement si un poste de travail peut être situé loin du bureau, et non s’il se trouve sur un autre continent. Un avis d’emploi qui mentionne un pays autre que celui du profil concerné ne sera jamais pris en compte, quel que soit l’endroit où le poste est effectivement situé ; par conséquent, un profil basé à New York ne recevra plus les réponses de types « `Toronto, Canada (Remote)` » et « `Remote - EMEA` ». Le pays spécifié dans l’avis d’emploi provient de la liste « `search.country` » : soit il s’agit d’un code (indiqué par « `US` » ou « `GB` »), soit d’un nom (transmis via « `United Kingdom` » vers « `GB` »). Dans tous les autres cas, le pays correspond à l’un des États américains mentionnés dans le profil. Si l’avis d’emploi ne mentionne qu’une ville étrangère bien connue (par exemple, « `Remote, Hamburg, Berlin, München` »), ce pays sera considéré comme celui de cette ville, sauf si ce même nom désigne également un État américain ; dans ce cas, les réponses de types « `Berlin, CT` » et « `Toronto, OH` » resteront associées aux États-Unis. Un lieu pour lequel le système de classification ne peut pas trouver d’appartenance géographique claire ne sera pas pris en compte, car la suppression de ces annonces pourrait entraîner la perte d’opportunités réelles pour les candidats.
 
 ### <a name="disk-footprint"></a>Empreinte disque
 
@@ -351,9 +389,9 @@ Les fichiers binaires du navigateur se trouvent en dehors de l’environnement P
 
 - La version de Chromium conçue par le dramaturge pèse environ **710 Mo** (Chromium ainsi que son environnement de travail sans interface graphique).
 - Un ensemble complet de logiciels Playwright, incluant Firefox et WebKit, occupe environ **1,2 Go** de mémoire.
-- Camoufox, qui utilise la chaîne de chemin « `jobdrop` » pour ses activités discrètes, télécharge une version de Firefox corrigée lors de son premier lancement.
+- Camoufox, qui utilise la chaîne de chemin « `jobdrop` » pour ses fonctions de discrétion, télécharge une version de Firefox mise à jour lors de son premier lancement.
 
-Sweepy exécute tous les moteurs intégrés sans nécessiter de navigateur web. L’installation de base ne consomme donc aucun espace supplémentaire.
+Sweepy exécute tous les moteurs intégrés sans nécessiter un navigateur web. L’installation de base ne consomme donc aucun espace supplémentaire.
 
 Listez les moteurs et leur état d’installation à tout moment :
 
@@ -376,7 +414,7 @@ sweepy --setup --non-interactive --profile profiles/your_profile.yaml \
   --sources jobspy,ats,jobdrop --jobdrop-sites linkedin,indeed,wellfound
 ```
 
-Chaque itinéraire valide les réglages du moteur avant d’écrire le fichier. Une valeur manquante (par exemple, des informations sur une entreprise indiquées sous la forme `openroles`) entraîne l’échec du processus d’enregistrement, au lieu de permettre de conserver le profil incomplet.
+Each route validates the engine's settings before it writes the file. A missing value, such as `openroles` company slugs, fails with the reason instead of saving a broken profile.
 
 ### <a name="choosing-boards"></a>Choix des plateformes d’emploi
 
@@ -385,22 +423,24 @@ L’étape de la plateforme du guide de profilage liste tous les sites que Sweep
 | Groupe | Sites d'emploi | Tag |
 |---|---|---|
 | `jobspy` (8) | LinkedIn, Indeed, Glassdoor, ZipRecruiter, Google Jobs, Bayt, Naukri, BDJobs | `built in` |
-| `ats` (12) | Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Personio, Recruitee, Rippling, Built-inNYC, Computrabajo, sites d'emploi locaux | `built in` |
+| `ats` (12) | Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Personio, Recruitee, Rippling, Built-In-NYC, Computrabajo, Local Job Boards | `built in` |
 | `free_api` (6) | Remotive, RemoteOK, Arbeitnow, Jobicy, Himalayas, Working Nomads | `built in` ; et ces services restent inactifs tant que les profils n’ont pas spécifié leurs sources de données (feeds). |
 | `keyed_api` (4) | Adzuna, Jooble, USAJobs, Findwork | `built in` ; et cette liste reste inactive tant qu’une clé spécifique n’est pas définie dans l’environnement. |
 | `hirehunt` (12) | LinkedIn, Indeed, Naukri, Shine, Internshala, Unstop, Google Careers, Amazon, Meta, Apple, Netflix, Microsoft | `needs download` Jusqu’à l’installation. |
 | `openroles` (4) | Greenhouse, Lever, Ashby, Workday | `needs download`, et les noms des entreprises concernées. |
 | `jobdrop` (33) | Google, Wellfound, Workday, iCIMS, Dice, USAJobs, Handshake, et d’autres | `needs download` ; ces outils entrent en conflit avec JobSpy. |
 
-Chaque ligne indique l’état de l’engine concerné ainsi que son état d’installation (par exemple « `Indeed  [jobspy · built in]` » ou « `Wellfound  [jobdrop · needs download]` »). Les plateformes nationales sont regroupées dans leur propre catégorie (« `locale_boards` »), en fonction du pays où elles sont utilisées (par exemple « `Reed  [national · GB]` » pour Londres ou « `MyCareersFuture  [national · SG]` » pour Singapour) ; cocher une telle plateforme active l’option correspondante (indiquée par « `locale_boards` »). Vous pouvez voir les détails de chaque plateforme avant de confirmer votre choix. Si vous cochez une plateforme associée à un engine qui n’est pas installé localement, un assistant vous affiche la commande permettant de l’installer. Un engine déjà installé est représenté par « `installed` ». Lorsque vous rouvrez un profil enregistré, les plateformes qui y étaient déjà sélectionnées sont automatiquement cochées. Le système « Sweepy » garde en mémoire les plateformes associées à des engines non installés et évite de les prendre en compte pendant l’installation, en affichant une alerte.
+Each row shows its engine and install state, such as `Indeed  [jobspy · built in]` or `Wellfound  [jobdrop · needs download]`. National boards appear in their own `locale_boards` group for the location's country (for example `Reed  [national · GB]` in London or `MyCareersFuture  [national · SG]` in Singapore); new profiles select the boards available for their search country. You see the tag before you commit to the choice. Tick a board from an engine with no local install and the wizard prints the command that installs it. An installed engine shows `installed` instead. Reopening a saved profile shows its current boards already ticked. Sweepy keeps a board from an uninstalled engine in the profile, and the sweep skips that engine with a warning until the install finishes.
 
-À l’intérieur de **Sweepy’s Toolbox > Gérer les moteurs de recrutement > Choisir les moteurs et les paramètres**, sélectionner `ats` ouvre la liste des services de recrutement (ATS) ainsi que l’option d’activation pour les plateformes nationales, tandis que sélectionner `free_api` ouvre la liste des sources d’offres publiques.
+À l’intérieur de **Sweepy’s Toolbox > Gérer les moteurs de recherche d’emploi > Choisir les moteurs et les paramètres**, la sélection de `ats` affiche la liste des lecteurs de données provenant des systèmes ATS, les paramètres relatifs aux plateformes nationales, ainsi qu’une option pour s’abonner à des listes d’employeurs sélectionnées manuellement. Les identifiants des plateformes d’employeurs continuent de fonctionner même si cette option n’est pas activée. La sélection de `free_api` affiche la liste des sources d’informations publiques.
 
 ### <a name="engine-settings"></a>Paramètres du moteur
 
 ```yaml
 sources:
   enabled: [jobspy, ats, openroles]
+  seed_lists:
+    enabled: false
   greenhouse:
     discovery: broad
     concurrency: 20
@@ -431,7 +471,7 @@ orchestrator:
     cooldown_seconds: 30
 ```
 
-Les profils plus anciens continuent de fonctionner. Les valeurs booléennes sous `sources.jobspy` permettent toujours d’activer ou de désactiver les différents outils JobSpy. Tout profil ne contenant pas de valeur `sources.enabled` utilise par défaut à la fois JobSpy et les lecteurs d’offres intégrés (ATS).
+Les profils plus anciens continuent de fonctionner. Les valeurs booléennes sous `sources.jobspy` permettent toujours d’activer ou de désactiver les différents services JobSpy. Lorsqu’un profil ne contient pas la valeur `sources.enabled`, Sweepy exécute automatiquement JobSpy et active les services correspondants pour le pays de recherche. Les lecteurs des systèmes ATS des employeurs nécessitent des identifiants de service spécifiques (board IDs) ou l’option `sources.seed_lists.enabled: true` explicite.
 
 - Les descriptions des offres restent affichées par défaut. Le système d’évaluation compare le texte de l’offre avec votre CV. Désactivez `fetch_descriptions` uniquement si vous souhaitez obtenir des résultats plus rapides, même en cas de correspondances moins pertinentes.
 - LinkedIn autorise l’ajout d’un second élément entre les titres des annonces. JobSpy envoie une seule demande par titre ; cependant, plusieurs demandes consécutives déclenchent le système de limitation mis en place par LinkedIn. Un titre refusé ne contribue en rien à la réalisation de cette victoire complète (ou « sweep »). Une valeur de type `sources.jobspy.request_delay_seconds` est par défaut égale à 1 ; une valeur de type `429` bénéficie d’une tentative de réexécution après environ huit secondes. Définissez `rate_limit_retries: 0` pour désactiver la réessai, et `rate_limit_backoff_seconds` pour modifier le temps d’attente.
@@ -456,14 +496,14 @@ report:
 ```
 
 - Un métro mène à Indeed, LinkedIn et autres plateformes similaires. `primary_location` sélectionne la première option, puis `search.location`, ensuite la première entrée présente dans `search.locations`, et enfin l’option liée au format ZIP. Le filtre géographique couvre toujours toutes les villes que vous avez mentionnées.
-– Une valeur définie pour les paramètres `zip` et `radius` prend le dessus sur les informations relatives à une seule ville. L’utilisation de `zip` avec `radius_miles` inclut toutes les villes situées à l’intérieur du cercle défini par ce rayon ; en outre, la donnée `location` associée à cette ville est également ajoutée à la liste des résultats. Par exemple, un profil nommé « New York, NY » avec un rayon de 25 miles (code postal `11101`) ne sélectionnait auparavant que cette ville elle-même, excluant ainsi Brooklyn, Queens et Jersey City. Désormais, il inclut 147 des 325 annonces disponibles, au lieu de seulement 77.
+- **A ZIP and radius override a lone city.** `zip` with `radius_miles` expands to every city inside the circle, and a `location` beside it joins the list. A profile that named `New York, NY` with 25 miles of `11101` used to filter on the city alone, which dropped Brooklyn, Queens, and Jersey City; it now keeps 147 of 325 postings instead of 77.
 - **`max_query_pairs` délimite la portée de l’opération de multiplication.** Le nombre de postes proposés par profil ne doit pas dépasser un plafond fixé. Un profil qui mentionne trois métropoles envoie donc quatre offres par métropole, et non douze comme prévu initialement.
 - Le fichier PDF affiche uniquement les premières cartes, tandis que le fichier CSV conserve toutes les lignes. La valeur par défaut pour `report.max_postings` est 300, ce qui détermine le nombre de lignes à partir desquelles le PDF est généré ; la valeur par défaut pour `report.max_cards` est 24, ce qui indique le nombre de cartes à afficher. Le fichier CSV conserve également toutes les lignes du fichier source.
 - Le cache se nettoie automatiquement. Chaque exécution supprime les lignes situées après la position `cache.ttl_seconds` et ne conserve qu’un maximum de 2 000 lignes ; par conséquent, un profil national ne peut pas faire augmenter la taille du fichier de manière illimitée.
 
 ### <a name="outside-the-united-states"></a>En dehors des États-Unis
 
-Sweepy lit les noms de lieux à partir d’un recueil de géographie comprenant 34 255 villes réparties dans 244 pays, ainsi qu’une table des pays contenant 252 entrées avec leurs subdivisions. Par conséquent, un profil rédigé pour Londres est traité de la même manière qu’un profil rédigé pour New York.
+Sweepy lit les noms de lieux à partir d’un recueil de géographie contenant 34 255 villes réparties dans 244 pays, ainsi qu’une table des pays comprenant 252 entrées avec leurs subdivisions. Ainsi, un profil rédigé pour Londres est traité de la même manière qu’un profil rédigé pour New York.
 
 ```yaml
 name: "London Sales"
@@ -475,17 +515,17 @@ search:
 ```
 
 - Un rayon peut être utilisé sans avoir besoin d’informations supplémentaires (type « ZIP code »). L’option `radius_km` permet de définir un rayon autour d’une ville spécifique ; ce rayon s’applique alors à toutes les villes situées à l’intérieur de ce cercle. L’option `radius_unit` remplace la valeur par défaut : les miles pour les profils américains et les kilomètres pour tous les autres pays. L’option `data/geo/cities.csv` permet une extension plus large du rayon, mais elle consomme 3,2 Mo de mémoire lors de l’application de la commande de validation (« checkout »). Exécutez l’option `python tools/fetch_geo_data.py --all` pour rafraîchir les données.
-- Les noms ambigus doivent être résolus sur la base de preuves, et non de suppositions. Les éléments `Berlin, CT`, `Hamburg, PA` et `Toronto, OH` doivent être traités conformément aux conventions américaines. Les éléments `Berlin, Germany` et `Toronto, Canada` doivent être résolus en fonction des contextes internationaux. Un nom qui pourrait appartenir à deux pays et ne contient aucune information supplémentaire doit être ignoré ; dans ce cas, l’annonce reste visible. L’espace vide présent dans certains champs maintient également l’orientation vers le site Indeed, ce qui signifie que le système demande automatiquement aux moteurs de recherche américains de traiter l’annonce. Il suffit d’écrire `London, UK` ou de définir `country: GB` pour modifier cette orientation ; les modifications sont ensuite enregistrées dans le journal des opérations.
+- Les noms ambigus doivent être résolus sur la base de preuves, et non de suppositions. Les éléments `Berlin, CT`, `Hamburg, PA` et `Toronto, OH` doivent être traités conformément aux conventions américaines. Les éléments `Berlin, Germany` et `Toronto, Canada` doivent être résolus en fonction des contextes internationaux. Un nom qui pourrait appartenir à deux pays et ne contient aucune information supplémentaire doit être ignoré ; dans ce cas, l’annonce reste visible. L’espace vide présent dans certains champs laisse la recherche ouverte aux sites américains. Il suffit d’écrire `London, UK` ou de définir `country: GB` pour rediriger la recherche vers le bon site. Les modifications sont enregistrées dans le journal des opérations.
 - **`min_salary` représente la monnaie du pays du profil.** Sweepy ne prend pas en charge les taux de change. Une offre tarifée dans une autre monnaie n’est jamais exclue, même si son prix est inférieur au seuil minimum, car un taux obsolète pourrait masquer des offres réelles.
 - Chaque requête est envoyée au site Indeed correspondant au pays concerné. La commande `country: GB` s’applique au site indeed.co.uk ; le site américain n’est pas sollicité. Indeed propose des services dans 71 des 252 pays. Pour les autres pays (y compris la République dominicaine, le Laos, le Mali et la Russie), les données sont obtenues via LinkedIn. Le rapport indique alors l’écart entre les informations disponibles sur ces sites et celles qui devraient être fournies par Indeed, plutôt que de ne rien afficher du tout.
 - La transmission des informations omet les canaux qui n’existent pas dans le contexte local. L’analyse effectuée à Londres relie les éléments indiqués par `uk.indeed.com` et exclut ZipRecruiter, GovernmentJobs et Craigslist, car ces derniers ne sont pas disponibles en Amérique du Nord (comme indiqué par `www.indeed.com` et `london.craigslist.org`). Dans un pays où Indeed n’est pas présent, la section correspondante est vide, et le rapport explique pourquoi.
-- Une « graine » de données Workday appartient soit à un seul pays, soit à tous les pays. Un profil lit les données étiquetées avec le pays concerné ainsi que les données globales ; il indique clairement si un pays n’a pas de données propres, afin d’éviter d’envoyer des demandes vers des serveurs situés dans d’autres pays (par exemple, l’Ohio). Actuellement, sept des 36 sources de données vérifiées fournissent des informations en dehors des États-Unis : Maersk, Salesforce, Cisco, Intel et PPG, ainsi qu’Aviva Canada et BMO.
+- Une « graine » de Workday appartient à un pays spécifique, ou à tous les pays. Un profil lit les informations liées au pays pour lequel il a été créé, ainsi que les données communes à tous les pays ; si un pays n’a pas de données propres, le système ne tente pas de récupérer des informations pour ce pays (par exemple, en envoyant une demande aux serveurs situés à Ohio). Aujourd’hui, treize des 46 sources de données vérifiées fournissent des informations en dehors des États-Unis : Maersk, Salesforce, Cisco, Intel, PPG, Mastercard, ASML, Sony, Blackstone et Bain Capital, ainsi qu’Aviva Canada, BMO et CIBC.
 - Les titres des offres d’emploi suivent la langue locale du pays concerné. Un secteur dispose de titres spécifiques pour chaque région : `sales assistant` et `staff nurse` pour le Royaume-Uni, `ejecutivo de ventas` et `enfermero` pour l’Espagne et l’Amérique latine, ainsi que des équivalents en français, allemand, portugais et italien pour les postes de vente. Neuf langues locales sont disponibles : `en-GB`, `en-CA`, `es`, `fr`, `de`, `pt`, `it`, `sv` et `nl`. Le pays sélectionné dans la case `location` détermine les titres utilisés. Un profil pour Londres nécessite l’utilisation du titre `staff nurse`, tandis qu’un profil pour Santo Domingo utilise le titre `ejecutivo de ventas` sans aucune autre configuration supplémentaire. L’utilisation d’un titre local implique un coût supplémentaire ; la valeur par défaut (`max_locale_queries`) indique le nombre de titres envoyés, tandis que les autres options permettent toujours de reconnaître toutes les offres. La case `locale` peut être utilisée pour surcharger ces règles, et la case `title_aliases` pour ajouter des titres manquants dans certains secteurs. Le système Sweepy recherche également ces titres locaux.
-– Dix-sept secteurs utilisent l’anglais britannique et trois l’anglais canadien. Un profil de entrepôt à Londres recherche actuellement des postes tels que « opérateur d’entrepôt », « responsable des transports » et « directeur de centre de distribution ». Un hôpital britannique cherche des « assistants soignants » et des « personnes chargées des soins ». Une clinique de Toronto recherche des « infirmières praticiennes agréées ». L’anglais canadien est classé dans un bloc distinct (« en-CA »), car la plupart des postes y correspondant sont également répertoriés sur la liste américaine. Les secteurs qui ne disposent pas de bloc dédié à l’anglais britannique conservent les termes standard utilisés dans ce pays. Les recherches menées aux États-Unis utilisent exactement les mêmes requêtes qu’auparavant. Les langues suédoise et néerlandaise sont présentes dans les quatre secteurs qui embauchent sur ces marchés : informatique et mathématiques, ventes, soutien administratif et transports.
+- **Seventeen sectors speak British English, and three speak Canadian.** A London warehouse profile now searches `warehouse operative`, `transport manager`, and `distribution centre manager`. A British hospital searches `healthcare assistant` and `carer`. A Toronto clinic searches `registered practical nurse`. Canadian English sits in its own `en-CA` block because it shares most titles with the American list. A sector with no `en-GB` block keeps the canonicals. An American sweep sends exactly the queries it sent before. Swedish and Dutch sit in the four sectors that hire across those markets: computer and mathematical, sales, office and administrative support, and transportation.
 
 #### <a name="national-boards"></a>Tables nationales
 
-Computrabajo couvre l’Amérique latine, car c’est le site qui s’adresse spécifiquement à cette région. Quelques autres plateformes proposent des services au niveau national ; Sweepy prend également en charge ces dernières. Chacune de ces plateformes s’adresse à un pays précis, et c’est le « country gate » (le système de filtrage par pays) qui décide quel site sera utilisé pour répondre aux demandes des utilisateurs.
+Computrabajo couvre l’Amérique latine, car c’est le site qui s’adresse spécifiquement à cette région. Quelques autres plateformes proposent des services au niveau national ; Sweepy prend également en charge ces dernières. Chacune de ces plateformes s’adresse à un pays précis, et c’est le « country gate » (le système de gestion des pays) qui décide quel site sera utilisé pour répondre aux demandes des utilisateurs.
 
 ```yaml
 sources:
@@ -499,14 +539,14 @@ sources:
 | Plateforme | Pays | Accès | Ce qu’elle retourne |
 |---|---|---|---|
 | `mcf` MyCareersFuture | Singapour | Poste ouvert (aucun critère de sélection particulier) | Le salaire est obligatoire par la loi. La fourchette de rémunération est indiquée de manière structurée, en fonction du district et de la date de publication de l’offre d’emploi. |
-| `ba` Recherche d’emploi via l’agence | Allemagne | La clé envoyée par l’application web de l’agence elle-même | Les offres d’emploi signalées par les employeurs allemands à l’agence, accompagnées du contenu complet de chaque offre depuis l’endpoint dédié. |
+| `ba` Recherche d’emploi via l’agence | Allemagne | La clé envoyée par l’application web de l’agence elle-même | Les offres d’emploi signalées par les employeurs allemands à l’agence, accompagnées du texte complet de l’annonce depuis l’extrémité détaillée. |
 | `mjm:ng` MyJobMag | Nigeria | Open, no key | Twenty cards a page, and each posting page publishes a schema.org `JobPosting` with the city, the state, and the date |
 | `mjm:ke` MyJobMag | Kenya | Offre d’emploi ouverte (pas de critère de sélection spécifique) | Le même lecteur est utilisé pour consulter ces pages. Les pages kényanes ne contiennent pas de blocs structurés (schémas de données). La ville est indiquée dans la ligne de informations sur la page elle-même. |
 | `mjm:za` MyJobMag | Afrique du Sud | Offre ouverte, sans critère de sélection particulier | Le même lecteur… à nouveau, en rands. |
 | `cj` CareerJunction | Afrique du Sud | Offre d’emploi ouverte ; aucune condition spécifique requise pour postuler. | Vingt-cinq annonces par page, chacune indiquant la fourchette de salaires, la ville et la date de publication. |
 | `tnj` Tanitjobs | Tunisie | Accès libre (pas de clé requise) | Cartes en français indiquant l’employeur et la ville |
-| `jobtech` Arbetsformedlingen | Suède | Accès libre | L’API de recherche publique de l’agence permet de saisir des informations structurées telles que la ville, la profession, le type de rémunération et l’organisme qui publie l’offre d’emploi. |
-| `reed` Reed | Grande-Bretagne | Ouvert à tous ; pas de critères de sélection particuliers. | Vingt-sept cartes par page, chacune indiquant la fourchette de salaires, la ville et le poste offert. |
+| `jobtech` Arbetsformedlingen | Suède | Offre d'emploi ouverte (pas de critère de recherche spécifique) | L’API de recherche publique de l’agence permet de rechercher des offres par ville, profession, type de rémunération et texte de l’annonce. |
+| `reed` Reed | Grande-Bretagne | Ouvert à tous ; pas de conditions particulières pour postuler. | Vingt-sept cartes par page, chacune indiquant la fourchette de salaires, la ville et le poste offert. |
 | `jobbank` Job Bank Canada | Canada | Offre d’emploi ouverte ; aucune condition spécifique requise. | Le site de l’administration fédérale canadienne propose vingt-cinq offres d’emploi par page, indiquant le salaire et la ville où le poste est situé. |
 | `talentca` Talent.com Canada | Canada | Offre ouverte ; aucune condition spécifique requise | Vingt offres par page ; la fourchette de salaires est indiquée dans l’icône correspondante à chaque offre. |
 | `elempleo` Exemple | Colombie | Document ouvert (sans clé de sécurité) | Vingt cartes par page ; chaque carte présente l’employeur ainsi que la date de publication du document. |
@@ -522,7 +562,7 @@ sources:
 
 L’Afrique méritait sa propre ligne dans ce tableau, car le continent compte quatre sites Indeed pour cinquante-huit pays. Selon les données du 01 décembre 2026, une analyse effectuée à Lagos a révélé 28 offres d’emploi, alors que le site d’emploi national n’en affichait aucune ; une analyse similaire à Nairobi a identifié 13 offres, bien que le pays ne dispose pas de site d’emploi officiel. Les deux fichiers CSV contenaient tous les deux le marqueur `MyJobMag` dans chaque ligne.
 
-Dix-neuf forums couvrent six continents. Vingt d’entre eux ont répondu avec le score « Sweepy/2.4 » à une publication datant du 01 décembre 2026 ; le forum « nzgovt » a quant à lui répondu le 02 décembre 2026.
+Vingt-et-un sites d’emploi couvrent six continents. Vingt d’entre eux ont répondu à la question « `Sweepy/2.4` » avec des offres d’emploi en date du 01 décembre 2026, et un seul a répondu à la question « `nzgovt` » en date du 02 décembre 2026 :
 
 | Continent | Sites d’emploi |
 |---|---|
@@ -537,40 +577,40 @@ Chaque plateforme répond selon son propre vocabulaire ; Sweepy s’adapte lorsq
 
 Un site d’emploi peut également indiquer le temps nécessaire pour effectuer une recherche. La page de recherche de Bayt pèse 237 Ko et prend 22 secondes à charger depuis ce réseau ; par conséquent, la valeur par défaut de 20 secondes a expiré avant même que la première réponse ne soit affichée. Bayt indique désormais un temps de chargement de 45 secondes. Une recherche menée à Dubaï a permis de trouver 27 offres, alors qu’auparavant aucune n’était visible. Le problème est similaire pour MyCareersFuture : une seule réponse pèse entre 135 et 253 Ko et prend entre 8 et 13 secondes à charger. Avec une valeur par défaut de 20 secondes, la lecture des résultats a pris plus de temps que prévu, provoquant l’arrêt temporaire de la recherche pour toute la durée de cette dernière. MyCareersFuture indique également un temps de chargement de 45 secondes. Un site qui utilise un bot pour répondre aux demandes génère une erreur spécifique au lieu de signaler un marché vide.
 
-Un conseil régional qui couvre une partie d’un pays définit ses propres « régions ». Le service `jobswa` déclare la région de WA (Western Australia), tandis que le service `qldjob` déclare la région de QLD (Queensland) ; par conséquent, les profils des utilisateurs de Sydney ou de Melbourne ignorent ces informations et ne reçoivent rien d’eux. Avant l’envoi des données, un rapport provenant de Sydney contenait trois offres d’emploi situées à Perth. Le conseil national, appelé `ethical`, ne définit aucune région particulière et répond à tous les profils australiens.
+A board that covers part of a country declares its `regions`. `jobswa` declares `WA` and `qldjob` declares `QLD`, so a Sydney or Melbourne profile skips both and reads nothing from them; before the gate, a Sydney report carried three Perth postings. The national board, `ethical`, declares no region and answers every Australian profile.
 
-L’Australie a été le marché le plus difficile à couvrir, et la raison en est principalement l’offre d’emplois plutôt que les problèmes techniques liés à l’analyse des données. Les mesures ont été effectuées le 01/12/2026 en utilisant l’agent déclaré : SEEK. Les pages web d’Indeed, d’Adzuna, de CareerOne, de I Work for NSW et de Jobs TAS retournaient tous un code d’erreur 403. Jora, Workforce Australia et Career VIC interdisent l’accès à leurs données de recherche via le fichier robots.txt. APS Jobs renvoyait un code d’erreur 404. Careerjet affichait un code 200, mais aucune offre d’emploi n’était visible sur la page. Les services suivants ont fourni des résultats corrects : Indeed via JobSpy, l’API officielle d’Adzuna avec une clé gratuite, Jobs WA pour le secteur public de l’Australie-Occidentale, SmartJobs Queensland pour le secteur public du Queensland, et Ethical Jobs, l’organisation à but non lucratif nationale.
+L’Australie a été le marché le plus difficile à couvrir, et la raison en est principalement l’offre d’emplois plutôt que les problèmes techniques liés à l’analyse des données. Les mesures ont été effectuées le 01/12/2026 en utilisant l’agent déclaré : SEEK. Les pages web d’Indeed, d’Adzuna, de CareerOne, de I Work for NSW et de Jobs TAS retournaient un code d’erreur 403. Jora, Workforce Australia et Career VIC interdisent l’accès à leurs données de recherche via le fichier robots.txt. APS Jobs renvoyait un code d’erreur 404. Careerjet affichait un code 200, mais aucune offre d’emploi n’était visible sur la page. Les services suivants ont fourni des résultats corrects : Indeed via JobSpy, l’API officielle d’Adzuna avec une clé gratuite, Jobs WA pour le secteur public de l’Australie-Occidentale, SmartJobs Queensland pour le secteur public du Queensland, et Ethical Jobs, l’organisation à but non lucratif nationale.
 
-Mesure effectuée après que les deux lecteurs ont effectué une recherche chacun (une recherche représentée par `sales associate` ou `sales assistant`) dans chaque ville.
+Les données ont été mesurées après que les deux lecteurs aient effectué une recherche chacun (une recherche représentée par `sales associate` ou `sales assistant`) dans chaque ville.
 
 | Ville | Offres d’emploi | À l’intérieur de la ville | Avant |
 |---|---|---|---|
-| Sydney | 13 offres proposées par Ethical Jobs | 9 | 0 |
-| Melbourne | 13 offres proposées par Ethical Jobs | 3 | 0 |
-| Brisbane | 13 offres proposées par Ethical Jobs | 1 | 0 |
-| Perth | 13 offres proposées par Ethical Jobs ; 3 offres proposées par Jobs WA | 2 | 3 |
+| Sydney | 13 candidats proposés par Ethical Jobs | 9 | 0 |
+| Melbourne | 13 candidats proposés par Ethical Jobs | 3 | 0 |
+| Brisbane | Offre proposée par Ethical Jobs | 1 | 0 |
+| Perth | 13 offres de Ethical Jobs, 3 offres de Jobs WA | 2 | 3 |
 
-Ethical Jobs est l’outil qui permet de visualiser de manière claire et lisible toutes les offres d’emploi dans le domaine des ventes en Australie, notamment dans le secteur du commerce de détail à but caritatif. Les annonces de Sydney comprennent des postes de « Vendeur » (Shop Assistant) proposés par des organisations telles que St Vincent de Paul dans les quartiers de Brookvale, Surry Hills, Greystanes, Mosman et North Parramatta, ainsi que des postes de « Gérant de magasin » (Store Manager) à Caringbah et Glebe, de « représentant des ventes internes » (Inside Sales Representative) à Rydalmere, et de « spécialiste des ventes et du service client » (Customer Service Sales Specialist) à Parramatta. L’index du site prend en compte chaque mot utilisé dans les recherches : la recherche contenant le mot « sales associate » n’a retourné aucun résultat, tandis que la recherche contenant simplement le mot « sales » en a affiché trente. Par conséquent, le site considère que le mot « sales » est pertinent pour qualifier ces offres d’emploi. La liste des alias utilisée par le site permet également de déterminer quels postes peuvent être classés dans la catégorie des emplois liés aux ventes.
+Ethical Jobs is where Australia's sales work actually sits on a readable board: charity retail. The Sydney rows are `Shop Assistant` postings from St Vincent de Paul across Brookvale, Surry Hills, Greystanes, Mosman, and North Parramatta, plus `Store Manager` at Caringbah and Glebe, `Inside Sales Representative` at Rydalmere, and a `Customer Service Sales Specialist` role in Parramatta. The site's index demands every word of a query: `sales associate` answered zero tiles while `sales` answered thirty. The board therefore declares `head_word: true`, and its alias list is what lets a `Shop Assistant` count as sales work.
 
-Il reste deux sources d’informations supplémentaires : les recrutements dans le secteur du commerce de détail privé sont disponibles sur Indeed, et Sweepy ne récupère ces données qu’à travers Indeed (ou via Adzuna après avoir obtenu une clé gratuite). SmartJobs Queensland, quant à lui, fournit uniquement des informations sur le secteur public.
+That leaves two honest limits. Private retail hiring still happens on SEEK and Indeed, and Sweepy reads it only through Indeed, or through Adzuna once a free key is set. And SmartJobs Queensland is a public-sector board: its entire state supply of sales titles is one posting. A Queensland sales profile gains its rows from Ethical Jobs, not from the government board.
 
-Le journal nomme cette plateforme « un marché », même si le bloc correspondant n’est pas encore activé (indiqué par la mention `Locale board MyCareersFuture serves SG; set sources.locale_boards.enabled: true to read it.`). Un pays qui ne dispose pas encore de telle plateforme l’indique une fois, puis passe à autre chose.
+Le journal nomme cette plateforme « un marché », même si le bloc correspondant n’est pas encore activé (indiqué par le code `Locale board MyCareersFuture serves SG; set sources.locale_boards.enabled: true to read it.`). Un pays qui ne dispose pas encore de telle plateforme mentionne ce fait une seule fois, puis passe à autre chose.
 
-Soixante plateformes ont été évaluées le 01/12/2026, soit dix par continent. La plupart ont été exclues car le refus d’une demande de recherche est considéré comme une réponse valide.
+Soixante plateformes ont été évaluées le 01 décembre 2026, dix par continent. La plupart n’ont pas été prises en compte, car un refus constitue en soi une réponse.
 
-| Plateforme | Pays | Résultats de la recherche |
+| Plateforme | Pays | Ce qui a été répondu |
 |---|---|---|
 | SEEK, CareerOne | Australie, Nouvelle-Zélande | `403` : Envoyer les offres d’emploi à un agent désigné. Il s’agit d’une fonctionnalité de type « mur de bots » (bot wall), et non d’une règle appliquée par des robots. |
 | Je travaille pour NSW, OCC Mundial, Catho, Pracuj.pl, CV-Library, TopCV, Monster, Snagajob et CareerBuilder. | Australie, Mexique, Brésil, Pologne, Grande-Bretagne, Vietnam, États-Unis | `403` |
 | JobStreet, JobsDB | Philippines, Malaysia, Thailand, Indonesia, Hong Kong | `403` ou `404`. SEEK est le propriétaire de la plateforme. |
 | Dice, USAJOBS, HelloWork, GaijinPot | États-Unis, France, Japon | `robots.txt` Ne permet pas l’utilisation de ce chemin de recherche. |
-| Totaljobs, IrishJobs, Eluta | Royaume-Uni, Irlande, Canada | Erreur technique (temps d’attente lors de la consultation ou réinitialisation du protocole TLS). |
-| Jobindex | Danemark | Aucune offre disponible sur cette plateforme. |
-| Bumeran, Zonajobs, Laborum, Aptitus, Vagas.com.br | Mexique, Argentine, Chili, Pérou, Brésil | Ces plateformes ne contiennent aucune offre. |
+| Totaljobs, IrishJobs, Eluta | Grande-Bretagne, Irlande, Canada | Timeout de lecture ou réinitialisation du protocole TLS |
+| Jobindex | Danemark | La liste s’affiche dans le navigateur ; le lien HTML ne contient aucune offre d’emploi. |
+| Bumeran, Zonajobs, Laborum, Aptitus, Vagas.com.br | Mexique, Argentine, Chili, Pérou, Brésil | Un site web qui ne contient aucune offre d’emploi. |
 | APS Jobs | Australie | `404`. Son arbre de navigation liste les pages du site, pas les offres d’emploi. |
 | Careerjet | Australie | `200` Aucune offre d’emploi sur la page. |
-| Talent.com Canada, Tanqeeb, AllJobs | Canada, Égypte, Israël | Seules quelques offres sont affichées ; la liste des offres est filtrée du côté du client. |
-| hh.ru | Russie, Le Kazakhstan… Biélorussie Ouzbékistan | `403 forbidden` pour chaque agent utilisateur, et `/vacancies` dans tous les autres cas. y compris un « crawler » (un programme conçu pour parcourir des données) déclaré explicitement. Le site a pris une décision concernant l’accès aux données, et non commis d’erreur de traitement des informations (parcours des données).
+| Talent.com Canada, Tanqeeb, AllJobs | Canada, Égypte, Israël | Cinq cartes ou moins ; la liste est filtrée du côté du client. |
+| hh.ru | Russie, Le Kazakhstan… Biélorussie Ouzbékistan | `403 forbidden` pour chaque agent utilisateur, et `/vacancies` pour tous les autres agents utilisateurs. y compris un « crawler » (un programme conçu pour parcourir des données) déclaré explicitement. Le site a pris une décision concernant l’accès aux données, et non commis d’erreur de traitement des informations (parcours des données).
 | JustJoin.it | Pologne | `/api/offers` renvoie un message d’erreur 404 ; l’API correspondante a été déplacée. |
 | Emplois dans la fonction publique britannique | Grande-Bretagne | `<title>Quick Check Needed</title>` Défi de bot |
 | NEOGOV / GovernmentJobs | États-Unis, Canada | `robots.txt` interdit aux robots de parcourir l’intégralité du site. |
@@ -616,11 +656,11 @@ search:
 - Les noms des « shifts » correspondent aux termes utilisés dans les annonces (« postings »). Les symboles `first`, `1st`, `day`, `second`, `2nd`, `afternoon`, `swing`, `evening`, `third`, `3rd`, `night`, `overnight` et `graveyard` désignent chacun un « shift ». Les symboles `rotating` et `on-call` sont également utilisés lorsque l’annonce associe un terme à un « shift » (`rotating shifts`, `on-call rotation`).
 - Les horaires de travail et les plannings répondent à des questions différentes. La case `shifts` indique l’heure de la journée ; les cases `schedules`, `full-time`, `part-time`, `weekend` et `seasonal` définissent le niveau d’engagement des employés. Un « jeton » (un élément symbolique représentant ces informations) se positionne toujours sur son axe correspondant, quelle que soit l’option choisie. Par conséquent, une annonce indiquant la case `full-time` ne provoquera jamais d’erreur dans le système de filtrage des horaires de travail.
 - Le silence préserve l’offre d’emploi en question. Une offre qui ne mentionne aucune horaire de travail reste incluse dans le rapport. Sweepy ne supprime une offre que si elle concerne un horaire qui n’est pas présent dans votre liste.
-- **`credentials_required`** désigne une condition « ou l’une des ». Une offre d’emploi est considérée comme correspondant à cette condition si elle mentionne au moins l’un des termes listés dans son titre ou son contenu.
-- Un filtre qui viderait les résultats de l’analyse ne serait pas efficace… Vous ne recevez jamais un rapport vide provenant de votre propre filtre. Sweepy enregistre toutes les offres disponibles et conserve chaque information.
+- **`credentials_required`** désigne une condition « ou l’une quelconque des ». Une offre d’emploi est considérée comme correspondant à cette condition si elle mentionne au moins l’un des termes listés dans son titre ou son contenu.
+- Un filtre qui viderait le résultat de l’analyse ne serait pas utile… Vous ne recevez jamais un rapport vide provenant de votre propre filtre. Sweepy enregistre toutes les offres disponibles et conserve chaque information.
 - Les informations sur le nombre de données supprimées par chaque filtre restent visibles. Sweepy enregistre ce qui est effacé, écrit la même information dans le fichier PDF et consigne ces données dans les champs `skipped_sources` et `kind: filter`.
 
-Mesure effectuée le 01/12/2026 sur **522 offres d’emploi en ligne** provenant des six sources publiques : `shifts: [first, second]` a supprimé **9** de ces offres. Une version simplifiée (à un seul axe) du même filtre a supprimé **101** offres, car 82 d’entre elles ne contenaient que l’indication « `full-time` » et rien d’autre. `credentials_excluded: [CDL]` n’a supprimé aucune des 522 offres, ce qui correspond à la manière dont une source d’offres d’emploi pour des postes de type ingénierie à distance devrait fonctionner.
+Mesure effectuée le 01/12/2026 sur **522 offres d’emploi en ligne** provenant des six sources publiques : `shifts: [first, second]` a supprimé **9** de ces offres. Une version simplifiée (à un seul axe) du même filtre a supprimé **101** offres, car 82 d’entre elles ne contenaient que l’indication « `full-time` » et rien d’autre. `credentials_excluded: [CDL]` n’a supprimé aucune des 522 offres, ce qui correspond à la manière dont une source d’offres d’emploi pour des postes de type ingénierie à distance devrait se comporter.
 
 ### <a name="channels-sweepy-leaves-to-you"></a>Les canaux que Sweepy met à votre disposition…
 
@@ -645,7 +685,7 @@ Indeed indique explicitement la portée de sa recherche. Craigslist utilise un s
 7. Ajoutez le paquet à `requirements-engines.txt` ainsi qu’aux extras de pyproject.
 8. Testez l’adaptateur séparément, puis activez-le uniquement lors d’une analyse complète des données.
 
-L’orchestrateur s’occupe du reste. Il envoie les notifications par nom d’utilisateur et respecte la limite de temps (le « timeout ») préétablie. Tout cadre qui est récupéré est normalisé.
+The orchestrator handles the rest. It dispatches by name and enforces the timeout. Any frame that comes back gets normalized.
 
 ## <a name="sectors"></a>Secteurs
 
@@ -666,7 +706,7 @@ search:
   max_queries: 12
 ```
 
-Le catalogue couvre les 23 grands groupes de la classification SOC ; chaque groupe est représenté par un fichier situé dans le dossier `data/sectors/`. Chaque fichier contient les titres à rechercher, les alias qui élargissent la définition des résultats correspondants, les titres à exclure, ainsi que les informations d’authentification et les paramètres de configuration utilisés par le champ concerné.
+The catalogue covers all 23 SOC major groups, one file each in `data/sectors/`. Each file carries the titles to search, aliases that widen what counts as a match, titles to exclude, and the credentials and shifts the field uses.
 
 | Code | Secteur | Couverture |
 |---|---|---|
@@ -698,11 +738,11 @@ Le catalogue couvre les 23 grands groupes de la classification SOC ; chaque grou
 
 **Exclusion des titres de poste génériques.** Le terme « Manager », ainsi qu’une liste d’alias correspondants, inclut en réalité tous les types de managers. Par conséquent, les références `product manager`, `project manager`, `account manager` et sept autres sont exclues. Lorsque plusieurs secteurs sont sélectionnés, si l’un d’eux contient le titre « Manager », cette exclusion est annulée : par exemple, le secteur 53 exclut la référence `case manager`, mais comme le secteur 21 l’inclut également, la référence est conservée dans le résultat final.
 
-**Les étiquettes de couverture correspondent à leur signification.** `high` indique que le champ est publié sur les plateformes que Sweepy peut lire. `low` signifie que la plupart des recrutements ont lieu dans des secteurs pour lesquels il n’existe aucune annonce publique. Un résultat « faible » décrit le canal de recrutement, et non le marché lui-même. Le journal des analyses affiche l’étiquette ainsi que les noms des secteurs concernés avant le début de l’opération de recherche.
+**Les étiquettes de couverture correspondent à leur signification.** `high` indique que le champ est publié sur les plateformes que Sweepy peut lire. `low` signifie que la plupart des recrutements ont lieu dans des secteurs pour lesquels il n’existe aucune annonce publique. Un résultat « faible » décrit le canal de diffusion, et non le marché lui-même. Le journal des analyses affiche l’étiquette ainsi que les noms des secteurs concernés avant le début de l’opération de recherche.
 
 ### <a name="build-a-field-profile-in-minutes"></a>Construire un profil de champ en quelques minutes
 
-Il fallait environ une heure pour créer une nouvelle interface utilisateur verticale, et la majeure partie de ce temps n’était pas consacrée à l’écriture proprement dite. La majeure partie de cette heure a été consacrée à deux tâches : déterminer quels recrutements sont encore gérés par des organismes employeurs, et lire une page de résultats pour vérifier que les postes correspondants sont bien affichés sur les bons sites web. `tools/make_sector_profile.py` fait les deux choses.
+Authoring a new vertical used to cost about an hour, and almost none of it was writing. Most of the hour went to two chores: finding out which employer boards still answer, and reading a page of results to confirm the titles land on the right postings. `tools/make_sector_profile.py` does both.
 
 ```bash
 python tools/make_sector_profile.py --sector 29 --name "Healthcare" \
@@ -741,9 +781,9 @@ Antigravity utilise les mêmes outils MCP que n’importe quel autre hébergeur.
 
 ### <a name="guided-setup-over-mcp"></a>Configuration guidée via MCP
 
-L’interview du sorcier est disponible pour un agent. `profile_interview_questions` retourne les dix-sept questions dans l’ordre dans lequel le « sorcier » les pose, chaque question étant accompagnée de son identifiant (id), du champ de profil qui y est associé, d’un indicateur indiquant si la saisie de ces données est obligatoire, ainsi que des valeurs par défaut issues d’un profil déjà enregistré. Posez chaque question à l’utilisateur, puis transmettez les réponses à `create_profile_from_interview` en utilisant l’identifiant (id) correspondant à chaque réponse. L’outil valide chaque réponse, résout les problèmes liés au format du CV et enregistre les données de manière identique à celle utilisée par l’assistant (le « wizard »). Ainsi, le profil créé via la conversation s’ouvre directement dans l’assistant, et vice versa. Utilisez le code « Pass `profile_path` » pour mettre à jour un profil enregistré : les réponses omises conservent leurs valeurs préalables, et les sections qui n’ont jamais été abordées lors de l’interview restent inchangées.
+The wizard's interview is available to an agent. `profile_interview_questions` returns the seventeen questions in the order the wizard asks them, each with its id, the profile field it writes, a required flag, and the default a saved profile already holds. Ask the user each question, then hand the answers to `create_profile_from_interview` keyed by id. The tool validates every answer, resolves the resume path, and writes the same YAML the wizard writes, so a profile built in chat opens in the wizard and the reverse. Pass `profile_path` to update a saved profile: omitted answers keep their saved values, and sections the interview never asks about survive.
 
-`create_profile` accède aux autres écrans de l’assistant. `boards` sélectionne les options relatives à chaque moteur de recherche dans le sélecteur, y compris `locale_boards`, `free_api` et `keyed_api`. `custom_platforms` définit les outils d’agrégation des résultats. `export_formats` et `output_dir` configurent les paramètres d’exportation des données. `timezone` nomme les fichiers de rapport. `report_config` choisit le style visuel des informations affichées ainsi que le nombre de cartes présentées. `debug` active la fonction de rotation automatique des données enregistrées. `sources_config` conserve les paramètres liés aux moteurs de recherche, tels que les proxy, les fournisseurs de données utilisés et les plafonds budgétaires spécifiés par Workday.
+`create_profile` accède aux autres écrans de l’assistant. `boards` sélectionne les options relatives à chaque moteur de recherche dans le sélecteur, y compris `locale_boards`, `free_api` et `keyed_api`. `custom_platforms` définit les outils d’agrégation des résultats. `export_formats` et `output_dir` configurent les paramètres d’exportation des données. `timezone` nomme les fichiers de rapport. `report_config` choisit le style visuel des informations affichées ainsi que le nombre de cartes présentées. `debug` active la fonction de rotation automatique des données enregistrées dans le journal. `sources_config` conserve également les paramètres relatifs aux moteurs de recherche, tels que les proxy, les fournisseurs de données utilisés et les plafonds budgétaires spécifiés par Workday.
 
 `engine_catalog` reports the evidence an agent needs to pick engines, and it makes no choice. It lists every engine with its install state, capabilities, preflight errors, and boards. It also lists every locale board with the countries and states it serves, plus the seed count each native reader keeps for the profile's country. A keyed provider names the countries its route reaches, plus `serves_country` for the profile's own, so an agent sees that Adzuna answers in 19 markets while USAJobs answers only in the United States. The same call reports what the profile already searches. Pass `profile_path` so the country and subdivision resolve from that profile, or pass `location` and `country` before a profile exists. `configure_engines` writes the agent's choice: `engines` replaces `sources.enabled`, `boards` takes a picker answer, and `locale_sites` turns on named national boards after checking that each one serves the profile's country. `dry_run` validates the plan without writing. `create_profile` takes the same `engines` and `locale_sites` arguments. An agent builds a profile from its own judgment in one call.
 
@@ -759,7 +799,7 @@ Sweepy évalue les offres en fonction du vocabulaire commun utilisé dans ces of
 
 Évaluez les deux aspects de la situation. La ligne `alignment` présente les points forts, les preuves les plus convaincantes montrant que le candidat est adapté au poste. La ligne `concerns` énumère les éléments défavorables au candidat (manque de qualifications, interruption dans la carrière, horaires à temps partiel, durée du contrat obligatoire, nécessité de déménager, salaire inférieur au minimum requis, etc.). Le rapport affiche ces informations sur une même ligne sous la rubrique des exigences, tandis que le fichier CSV contient une colonne `concerns` répertoriant ces éléments défavorables. Une analyse basée uniquement sur les mots-clés du poste remplit la colonne `concerns` avec les informations manquantes dans le CV du candidat.
 
-`submit_judgments` accepte également la valeur `portfolio_highlight`. Transmettez les éléments constituant votre portfolio pour cette offre d’emploi ; ces éléments seront affichés en **surbrillance** sur la carte correspondante. Une carte ne contenant aucune information de surbrillance indique simplement les éléments trouvés par l’outil Sweepy.
+`submit_judgments` accepte également la valeur `portfolio_highlight`. Transmettez les éléments de votre portfolio pour cette offre d’emploi ; les cartes affichées seront alors marquées comme **en surbrillance**. Une carte sans aucune information en surbrillance liste simplement les éléments trouvés par Sweepy.
 
 ## <a name="portfolio-support"></a>Support pour le portfolio
 
@@ -778,19 +818,19 @@ portfolio:
 
 Sweepy récupère un portfolio en ligne pour en lire les titres et les liens. Lorsqu’une page bloque la demande, la carte affiche tout de même le lien et saute l’ensemble des éléments du portfolio. La carte en format PDF présente le portfolio ainsi que ses différents éléments. Les exports en format CSV et JSON incluent les valeurs `portfolio_url`, `portfolio_pieces` et `portfolio_highlight`.
 
-Pour associer un portefeuille à un profil enregistré, appelez le numéro `set_portfolio` depuis l’interface MCP ou suivez les instructions proposées par l’assistant. Une configuration sans tête accepte les valeurs `--portfolio` et `--portfolio-track`.
+To attach a portfolio to a saved profile, call `set_portfolio` from the MCP or answer the wizard's portfolio step. A headless setup accepts `--portfolio` and `--portfolio-track`.
 
 `render_report` accepte un argument de type `playbook` pour définir la stratégie à utiliser lors de la fermeture d’une session. La sortie de cette fonction est présentée sous forme de texte simple ; les symboles sont supprimés et les sauts de ligne sont convertis en nouveaux paragraphes. Les éléments de type `**bold**` sont affichés en texte gras, tandis que les crochets angulaires deviennent simplement des caractères textuels ordinaires. La fonction Sweepy stocke le « playbook » (le fichier contenant les instructions de la stratégie) avec les données de la session ; lors d’une nouvelle exécution de la session, ce même playbook est réutilisé au lieu d’un nouveau fichier généré. Lancer une nouvelle opération de type « sweep » efface automatiquement le contenu précédent du playbook.
 
-Dans le mode `agent`, le système `render_report` refuse de générer un rapport mixte et retourne une erreur listant les identifiants des offres d’emploi qui n’ont pas été évaluées. L’assistant lit cette liste et soumet des jugements pour ces offres manquantes. Les profils qui nécessitent des rapports contenant uniquement des mots-clés doivent avoir `report.assessment: "keyword"` activé. L’exécution depuis la ligne de commande indique également les cas d’overlap de mots-clés, car aucun agent n’a fourni de jugement pour ces offres. Active `SWEEPY_REQUIRE_JUDGMENTS=1` lorsque cette règle doit s’appliquer à tous les profils, et aussi `export_report`.
+En mode `agent`, le système `render_report` refuse de générer un rapport mixte et retourne une erreur listant les identifiants des offres d’emploi qui n’ont pas été évaluées. L’assistant lit cette liste et soumet des jugements pour ces offres manquantes. Les profils qui nécessitent des rapports contenant uniquement des mots-clés doivent avoir `report.assessment: "keyword"` activé. L’exécution depuis la ligne de commande indique également les cas d’overlap de mots-clés, car aucun agent n’a fourni de jugement pour ces offres. Activez `SWEEPY_REQUIRE_JUDGMENTS=1` lorsque cette règle doit s’appliquer à tous les profils, et aussi `export_report`.
 
-Une opération de nettoyage en temps réel („live sweep“) parcourt les listes pendant une minute ou plus. Le serveur MCP l’exécute en arrière-plan. La fonction `run_sweep` attend au maximum 45 secondes avant de retourner la valeur `sweep_status: “running”` accompagnée d’un identifiant de tâche (`job_id`). Il faut ensuite utiliser la fonction `get_sweep_status` pour vérifier l’avancement de l’opération jusqu’à ce qu’elle soit déclarée complétée (`completed`). L’opération de nettoyage se poursuit même si le client se déconnecte. Pour réduire le temps d’attente pour les hôtes ayant des délais d’attente plus courts, ajustez la variable `SWEEPY_MCP_WAIT_seconds`.
+A live sweep scrapes boards for a minute or longer. The MCP server runs it in the background. `run_sweep` waits at most 45 seconds and then returns `sweep_status: "running"` with a `job_id`. Poll `get_sweep_status` until it reports `completed`. The sweep keeps running if the client disconnects. Set `SWEEPY_MCP_WAIT_SECONDS` to lower the wait for hosts with tighter tool timeouts.
 
 - Les profils créés par MCP utilisent les moteurs intégrés ainsi que les moteurs optionnels installés, qui respectent toutes les vérifications de configuration par défaut.
 - Fournissez `sources_config` pour sélectionner explicitement les moteurs.
 - OpenRoles a besoin d’un identifiant unique (« slug ») pour chaque entreprise.
 
-L’assistant peut vérifier les résultats et combler les lacunes à l’aide de ses outils de recherche. Il faudrait vérifier les sources et les publications qui ont été ignorées par rapport aux pages de carrière de l’employeur. Il faudrait ajouter les omissions qui ont été vérifiées, et qualifier les annonces inaccessibles comme non vérifiées. L’organisme concerné doit indiquer clairement les cas où il ne peut pas garantir une couverture complète des frais.
+The assistant can verify results and fill gaps with its search tools. It should check skipped sources and postings against employer career pages. It should add verified omissions and label inaccessible listings as unverified. It must disclose when it can't confirm full coverage.
 
 Consultez la section [Intégration MCP](https://pvega62.github.io/software/fr/docs/sweepy/reference/mcp-integration) pour les étapes de configuration.
 
@@ -813,30 +853,30 @@ Read [Resume formatting tips](https://pvega62.github.io/software/fr/docs/sweepy/
 - [Comprendre vos résultats](https://pvega62.github.io/software/fr/docs/sweepy/understanding-results)
 - [Précautions relatives aux paramètres régionaux](https://pvega62.github.io/software/fr/docs/sweepy/locale-caveats)
 
-### <a name="resumes-and-match-scores"></a>Résumés et scores de correspondance
+### <a name="resumes-and-match-scores"></a>CV et scores de correspondance
 
-- [Conseils de mise en forme pour le CV](https://pvega62.github.io/software/fr/docs/sweepy/guides/resume-tips)
-- [Notation et limites](https://pvega62.github.io/software/fr/docs/sweepy/guides/scoring-and-limits)
+- [Conseils de formatage des CV](https://pvega62.github.io/software/fr/docs/sweepy/guides/resume-tips)
+- [Critères d’évaluation et limites](https://pvega62.github.io/software/fr/docs/sweepy/guides/scoring-and-limits)
 
 ### <a name="command-and-configuration-reference"></a>Référence des commandes et de la configuration
 
-- [Commandes et options](https://pvega62.github.io/software/fr/docs/sweepy/reference/cli-reference)
-- [Référence de configuration](https://pvega62.github.io/software/fr/docs/sweepy/reference/configuration-reference)
-- [Sources et plateformes d’emploi](https://pvega62.github.io/software/fr/docs/sweepy/reference/sources-and-platforms)
-- [Secteurs](https://pvega62.github.io/software/fr/docs/sweepy/reference/sectors)
-- [Intégration MCP](https://pvega62.github.io/software/fr/docs/sweepy/reference/mcp-integration)
-- [Référence à l’outil MCP](https://pvega62.github.io/software/fr/docs/sweepy/reference/mcp-tool-reference)
-- [Référence pour le développeur](https://pvega62.github.io/software/fr/docs/sweepy/reference/developer-reference)
+- [Commandes et options d’utilisation](https://pvega62.github.io/software/fr/docs/sweepy/reference/cli-reference)
+- [Référence de la configuration](https://pvega62.github.io/software/fr/docs/sweepy/reference/configuration-reference)
+- [Sources et plateformes d’offres d’emploi](https://pvega62.github.io/software/fr/docs/sweepy/reference/sources-and-platforms)
+- [Secteurs d’activité](https://pvega62.github.io/software/fr/docs/sweepy/reference/sectors)
+- [Intégration avec MCP](https://pvega62.github.io/software/fr/docs/sweepy/reference/mcp-integration)
+- [Référence de l’outil MCP](https://pvega62.github.io/software/fr/docs/sweepy/reference/mcp-tool-reference)
+- [Référence pour les développeurs](https://pvega62.github.io/software/fr/docs/sweepy/reference/developer-reference)
 
 ## <a name="legal-and-responsible-use"></a>Utilisation légale et responsable
 
-Sweepy collecte des offres d’emploi disponibles sur les sites d’emploi ainsi que via les API correspondantes. Cette activité peut enfreindre les conditions d’utilisation de certaines plateformes ; veillez donc à consulter ces conditions avant de faire appel à cet outil.
+Sweepy récupère des données des sites d’emploi publics ainsi que des API associées. Cette activité peut enfreindre les conditions d’utilisation de certaines plateformes ; veillez à consulter ces conditions avant de l’utiliser.
 
-- Utilisez-le pour **la recherche de emploi personnelle**. Ne l’utilisez pas à des fins de collecte ou de redistribution en masse.
-- Respectez les limites de fréquence d’utilisation. Sweepy envoie un identifiant d’utilisateur approprié (User-Agent) et impose un bref délai entre chaque demande. Augmentez ce délai à l’aide de la variable d’environnement `SWEEPY_SOURCE_DELAY`.
-- Sweepy ne propose pas de conseil juridique.
+- L’utilisez uniquement à des fins personnelles de recherche d’emploi. Interdisez toute collecte ou redistribution de données en masse.
+- Respectez les limites de fréquence d’utilisation : Sweepy envoie un identifiant d’utilisateur approprié et impose un léger délai entre les demandes ; vous pouvez augmenter ce délai en utilisant la variable d’environnement `SWEEPY_SOURCE_DELAY`.
+- Sweepy ne fournit pas de conseil juridique.
 
-Les scripts de scraping s’exécutent à partir des adresses [`python-jobspy`](https://github.com/Bunsly/JobSpy). Lorsque vous les installez (étapes [`hirehunt`](https://pypi.org/project/hirehunt/), [`openroles`](https://pypi.org/project/openroles/) et [`jobdrop`](https://pypi.org/project/jobdrop/)), chaque projet publie ses propres notes d’utilisation. Le scraping sur Google Jobs, LinkedIn et Glassdoor peut enfreindre les conditions d’utilisation de ces plateformes. L’envoi d’une demande via un proxy payant ou un intermédiaire géré change l’identité de l’expéditeur, quel que soit le permis accordé par la plateforme elle-même.
+L’outil fonctionne avec les technologies suivantes : [`python-jobspy`](https://github.com/Bunsly/JobSpy), [`hirehunt`](https://pypi.org/project/hirehunt/), [`openroles`](https://pypi.org/project/openroles/), [`jobdrop`](https://pypi.org/project/jobdrop/). Chaque projet publie ses propres instructions d’utilisation. La récupération de données sur Google Jobs, LinkedIn et Glassdoor peut violer les conditions d’utilisation de ces plateformes. L’envoi des demandes via un proxy payant ou un intermédiaire géré change l’identité de l’expéditeur, même si la plateforme le permet.
 
 ## <a name="license"></a>Licence
 

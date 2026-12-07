@@ -62,6 +62,7 @@ SITE_TEMPLATES = (
     "{token}_Careers",
     "Global_External_Site",
     "External_Careers",
+    "{Token}ExternalCareerSite",
 )
 
 
@@ -70,10 +71,11 @@ class Candidate:
     token: str
     label: str
     sector: str
+    site: str = ""
 
 
 def load_candidates(path: Path = CANDIDATE_FILE) -> List[Candidate]:
-    """Read ``token | label | sector`` lines, skipping comments and blanks."""
+    """Read ``token | label | sector | site`` lines, skipping comments and blanks."""
     if not path.exists():
         return []
     found: List[Candidate] = []
@@ -87,7 +89,8 @@ def load_candidates(path: Path = CANDIDATE_FILE) -> List[Candidate]:
             continue
         label = parts[1] if len(parts) > 1 and parts[1] else token.replace("-", " ").title()
         sector = parts[2] if len(parts) > 2 and parts[2] else "other"
-        found.append(Candidate(token=token, label=label, sector=sector))
+        site = parts[3] if len(parts) > 3 else ""
+        found.append(Candidate(token=token, label=label, sector=sector, site=site))
     return found
 
 
@@ -132,15 +135,15 @@ def load_seed(path: Path = SEED_PATH) -> List[dict]:
     return rows
 
 
-def site_candidates(token: str, label: str = "") -> List[str]:
-    """Site names to try. ``{Token}`` is the employer in CamelCase.
+def site_candidates(token: str, label: str = "", site: str = "") -> List[str]:
+    """Site names to try, with any exact candidate hint first.
 
     ``token`` is already lowercased, so ``{Token}`` built from it alone reads
     ``Mountsinai``. The label says how the employer writes its own name.
     """
     spelled = re.sub(r"[^A-Za-z0-9]", "", label or "") or token
     camel = spelled[:1].upper() + spelled[1:] if spelled else token.capitalize()
-    values: List[str] = []
+    values: List[str] = [site.strip()] if site.strip() else []
     for template in SITE_TEMPLATES:
         value = template.format(token=token, Token=camel)
         if value not in values:
@@ -196,7 +199,7 @@ def attempts_for(candidate: Candidate) -> List[str]:
     return [
         f"{candidate.token}.{host}/{site}"
         for host in HOSTS
-        for site in site_candidates(candidate.token, candidate.label)
+        for site in site_candidates(candidate.token, candidate.label, candidate.site)
     ]
 
 
@@ -214,7 +217,7 @@ def seed_line(board: str, label: str, sector: str, count: int, country: str = ""
 def probe_candidate(candidate: Candidate, timeout: float = 6.0) -> Optional[dict]:
     """Return the first board that answers for one employer, or ``None``."""
     for host in HOSTS:
-        for site in site_candidates(candidate.token, candidate.label):
+        for site in site_candidates(candidate.token, candidate.label, candidate.site):
             board = f"{candidate.token}.{host}/{site}"
             count, kind = _attempt(board, timeout=timeout)
             if kind == "ok":

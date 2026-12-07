@@ -118,11 +118,23 @@ def test_engine_catalog_reports_seed_counts_for_the_country(tmp_path, monkeypatc
     data = json.loads(server.engine_catalog(profile_path=path))
     readers = {row["id"]: row for row in data["native_readers"]}
     untagged = {row["id"]: row for row in seed_catalog("")}
+    country_seeds = {row["id"]: row for row in seed_catalog("GB")}
 
     assert readers["workday"]["country_filtered"] is True
-    assert readers["workday"]["seeds"] == 5
+    assert readers["workday"]["seeds"] == country_seeds["workday"]["seeds"]
     assert readers["workday"]["seeds"] < untagged["workday"]["seeds"]
     assert readers["greenhouse"]["seeds"] >= 7
+
+
+def test_engine_catalog_reports_only_selected_boards_for_a_new_profile(
+    tmp_path, monkeypatch
+):
+    path = _profile(tmp_path, monkeypatch)
+
+    data = json.loads(server.engine_catalog(profile_path=path))
+
+    assert _saved(path)["sources"]["seed_lists"]["enabled"] is False
+    assert data["profile"]["boards_in_use"]["ats"] == ["locale_boards"]
 
 
 def test_engine_catalog_reads_a_location_before_a_profile_exists():
@@ -321,4 +333,4 @@ def test_create_profile_leaves_openroles_off_until_it_is_asked(tmp_path, monkeyp
 
     assert data["status"] == "ok", data
     assert "openroles" not in data["enabled_engines"]
-    assert "curated board list" in data["engines_not_enabled"]["openroles"]
+    assert "curated seed lists" in data["engines_not_enabled"]["openroles"]

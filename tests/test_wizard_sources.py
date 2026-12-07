@@ -138,24 +138,37 @@ def test_ensure_engine_available_reports_failed_install(monkeypatch):
 
 
 def test_openroles_uses_the_seed_file_when_no_companies_given(monkeypatch):
-    monkeypatch.setattr(config, "_ask", _scripted(["", ["greenhouse"]]))
+    monkeypatch.setattr(config, "_ask", _scripted([True, "", ["greenhouse"]]))
     answers = config._ask_openroles({})
-    assert answers == {"ats": ["greenhouse"]}
+    assert answers == {
+        "ats": ["greenhouse"],
+        "seed_lists": {"enabled": True},
+    }
+
+
+def test_openroles_does_not_read_seed_list_unless_user_opts_in(monkeypatch):
+    monkeypatch.setattr(config, "_ask", _scripted([False, ""]))
+    monkeypatch.setattr(
+        "engine.sources.load_openroles_companies",
+        lambda: pytest.fail("seed files must remain optional"),
+    )
+
+    assert config._ask_openroles({}) is None
 
 
 def test_openroles_type_none_skips(monkeypatch):
-    monkeypatch.setattr(config, "_ask", _scripted(["none"]))
+    monkeypatch.setattr(config, "_ask", _scripted([False, "none"]))
     assert config._ask_openroles({}) is None
 
 
 def test_openroles_parses_companies_and_asks_for_ats(monkeypatch):
-    monkeypatch.setattr(config, "_ask", _scripted(["figma, stripe", ["greenhouse"]]))
+    monkeypatch.setattr(config, "_ask", _scripted([False, "figma, stripe", ["greenhouse"]]))
     answers = config._ask_openroles({})
     assert answers == {"ats": ["greenhouse"], "companies": ["figma", "stripe"]}
 
 
 def test_ask_engines_keeps_other_engines_when_openroles_is_skipped(monkeypatch):
-    monkeypatch.setattr(config, "_ask", _scripted([["jobspy", "openroles"], "none"]))
+    monkeypatch.setattr(config, "_ask", _scripted([["jobspy", "openroles"], False, "none"]))
     monkeypatch.setattr(config, "_ensure_engine_available", lambda name: True)
     monkeypatch.setitem(config._ENGINE_PROMPTS, "jobspy", lambda current: {"sites": ["indeed"]})
 
@@ -484,13 +497,13 @@ def test_headless_setup_requires_identity_fields(monkeypatch):
         swee._setup_headless(_headless_args(name=None))
 
 
-def test_headless_setup_reads_the_openroles_seed_file(monkeypatch):
-    profile = _profile_from(monkeypatch, sources="jobspy,openroles")
+def test_headless_setup_requires_an_openroles_source(monkeypatch):
+    import swee
 
-    runtime = normalize_sources(profile)
+    monkeypatch.setattr(swee, "validate_sources", lambda *_args, **_kwargs: [])
 
-    assert "openroles" in runtime["enabled"]
-    assert runtime["engines"]["openroles"]["companies"]
+    with pytest.raises(ValueError, match="OpenRoles needs company slugs"):
+        _profile_from(monkeypatch, sources="jobspy,openroles")
 
 
 def test_headless_setup_fails_fast_on_an_explicit_empty_company_list(monkeypatch):
@@ -703,8 +716,8 @@ def test_platform_answers_rebuilds_the_picker_selection():
     boards = config._platform_answers(normalize_sources(profile), profile["platforms"])
 
     assert boards["jobspy"] == ["indeed"]
-    # Any native reader with no block in `sources` defaults to on, so the
-    # picker shows it checked and lets the user untick it.
+    # Legacy platform flags keep native seed readers visible, but regional
+    # readers stay off unless the profile names them.
     assert boards["ats"] == [
         "greenhouse",
         "ashby",
@@ -714,8 +727,6 @@ def test_platform_answers_rebuilds_the_picker_selection():
         "personio",
         "recruitee",
         "rippling",
-        "builtinnyc",
-        "computrabajo",
     ]
 
 def test_platform_picker_labels_fit_a_narrow_console():
@@ -788,7 +799,7 @@ def test_picking_a_national_board_enables_locale_boards_with_that_site():
 
 def test_ask_ats_configures_direct_readers_and_locale_boards(monkeypatch):
     monkeypatch.setattr(
-        config, "_ask", _scripted([["greenhouse", "personio"], True, ["reed"]])
+        config, "_ask", _scripted([["greenhouse", "personio"], True, ["reed"], False])
     )
 
     result = config._ask_ats({})
@@ -800,6 +811,7 @@ def test_ask_ats_configures_direct_readers_and_locale_boards(monkeypatch):
     assert profile["sources"]["locale_boards"] == {"enabled": True, "sites": ["reed"]}
     assert profile["platforms"]["greenhouse"] is True
     assert profile["platforms"]["lever"] is False
+    assert profile["sources"]["seed_lists"]["enabled"] is False
 
 
 def test_ask_free_api_records_selected_feeds(monkeypatch):

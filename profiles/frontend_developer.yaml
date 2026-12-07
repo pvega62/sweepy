@@ -21,10 +21,11 @@ resume:
     - "Next.js"
   keywords_weight: 1.5
 
-# The bundled seed files already list employers that post front-end roles, so the
-# seed-driven readers run without an override. Empty lists fall back to the seeds;
-# name boards, orgs, or slugs to narrow the sweep to employers you care about.
+# This profile opts into curated lists for its enabled employer readers. Add
+# specific board ids to narrow any reader to employers you care about.
 sources:
+  seed_lists:
+    enabled: true
   enabled: [jobspy, ats]
   jobspy:
     sites: [linkedin, indeed, glassdoor, zip_recruiter]

@@ -27,6 +27,35 @@ def test_legacy_sites_list_is_preserved():
     assert runtime["engines"]["jobspy"]["sites"] == ["indeed"]
 
 
+def test_seed_lists_are_off_for_new_profiles_but_named_boards_run():
+    from engine.sweep_config import normalize_sources
+
+    seedless = normalize_sources({"search": {"location": "London, United Kingdom"}})
+    assert seedless["engines"]["ats"]["sources"]["seed_lists"]["enabled"] is False
+    assert "ats" in seedless["enabled"]
+
+    named = normalize_sources(
+        {"sources": {"greenhouse": {"boards": ["example"]}}}
+    )
+    assert "ats" in named["enabled"]
+    assert named["engines"]["ats"]["sources"]["seed_lists"]["enabled"] is False
+
+
+def test_seedless_openroles_requires_explicit_companies():
+    runtime = normalize_sources(
+        {
+            "sources": {
+                "enabled": ["openroles"],
+                "seed_lists": {"enabled": False},
+            }
+        }
+    )
+
+    assert "openroles" in runtime["enabled"]
+    errors = validate_sources({"openroles": runtime["engines"]["openroles"]})
+    assert errors and "companies" in errors[0]
+
+
 def test_enabled_list_preserves_order():
     runtime = normalize_sources(
         {"sources": {"enabled": ["openroles", "jobspy"], "openroles": {"companies": ["figma"]}}}
@@ -58,7 +87,7 @@ def test_auto_enable_declines_openroles_with_an_explicit_empty_list():
         {"sources": {"openroles": {"enabled": True, "companies": []}}}
     )
     assert "openroles" not in runtime["enabled"]
-    assert set(runtime["enabled"]) == {"jobspy", "ats"}
+    assert runtime["enabled"] == ["jobspy"]
 
 
 def test_optional_engines_auto_enable_with_inputs():
@@ -184,7 +213,7 @@ def test_validate_sources_accepts_valid_config():
 
 def test_enabled_engine_names_helper():
     assert enabled_engine_names({"sources": {"enabled": ["jobdrop"]}}) == ["jobdrop"]
-    assert enabled_engine_names({}) == ["jobspy", "ats"]
+    assert enabled_engine_names({}) == ["jobspy"]
 
 
 def test_jobdrop_defaults_are_documented_sites():

@@ -411,6 +411,7 @@ def test_discovery_reads_a_board_named_in_the_profile(monkeypatch):
         "personio": {"enabled": False},
         "rippling": {"enabled": False},
     }
+    sources["seed_lists"] = {"enabled": True}
     jobs, counts = discovery._discover_sources_core(
         sources, ["warehouse"], "New York, NY", False, True, 0
     )
@@ -437,6 +438,7 @@ def test_discovery_uses_the_seed_file_when_the_profile_names_no_board(monkeypatc
         "recruitee", "personio", "rippling",
     )}
     sources["workday"] = {"enabled": True}
+    sources["seed_lists"] = {"enabled": True}
     discovery._discover_sources_core(sources, ["warehouse"], "", False, True, 0)
     # Biggest board first, so a capped sweep still reads the broadest coverage.
     assert calls == ["big.wd1/External", "small.wd1/External"]
@@ -460,6 +462,7 @@ def test_seed_mode_stops_at_max_boards(monkeypatch):
         "recruitee", "personio", "rippling",
     )}
     sources["workday"] = {"enabled": True, "max_boards": 2}
+    sources["seed_lists"] = {"enabled": True}
     discovery._discover_sources_core(sources, ["lead"], "", False, True, 0)
     assert calls == ["b0.wd1/External", "b1.wd1/External"]
 

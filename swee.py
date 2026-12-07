@@ -619,6 +619,8 @@ def _setup_headless(args) -> None:
     profile["resume"] = resume
 
     sources = dict(profile.get("sources") or {})
+    if not base:
+        sources.setdefault("seed_lists", {"enabled": False})
     if args.sources:
         sources["enabled"] = _split_list(args.sources)
     if args.jobspy_sites:
@@ -645,6 +647,22 @@ def _setup_headless(args) -> None:
         }
     if sources:
         profile["sources"] = sources
+
+    requested_engines = sources.get("enabled") or []
+    if isinstance(requested_engines, str):
+        requested_engines = [part.strip().lower() for part in requested_engines.split(",")]
+    openroles_requested = (
+        "openroles" in {str(name).strip().lower() for name in requested_engines}
+        or (sources.get("openroles") or {}).get("enabled") is True
+    )
+    preview = normalize_sources(profile)
+    openroles_companies = preview["engines"]["openroles"].get("companies") or []
+    seed_lists_enabled = preview["engines"]["ats"]["sources"]["seed_lists"]["enabled"]
+    if openroles_requested and not openroles_companies and not seed_lists_enabled:
+        raise ValueError(
+            "OpenRoles needs company slugs. Pass --openroles-companies or configure "
+            "sources.seed_lists.enabled: true to use the curated list."
+        )
 
     if args.timeout or args.cache_ttl is not None or args.no_cache:
         orchestrator = dict(profile.get("orchestrator") or {})

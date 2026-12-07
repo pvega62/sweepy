@@ -1,6 +1,7 @@
 import os
 
 import pandas as pd
+import pytest
 import requests
 
 import engine.discovery as discovery
@@ -283,7 +284,11 @@ def test_discover_sources_merges_and_dedupes(monkeypatch):
     )
 
     jobs, counts = discovery.discover_sources(
-        {"ashby": {"orgs": []}, "builtinnyc": {"enabled": False}},
+        {
+            "seed_lists": {"enabled": True},
+            "ashby": {"orgs": []},
+            "builtinnyc": {"enabled": False},
+        },
         titles=["technical"],
         location="",
     )
@@ -310,7 +315,12 @@ def test_discover_sources_isolates_failures(monkeypatch):
 
     monkeypatch.setattr(discovery, "fetch_ashby_org", flaky)
     jobs, counts = discovery.discover_sources(
-        {"builtinnyc": {"enabled": False}}, titles=["technical"], location=""
+        {
+            "seed_lists": {"enabled": True},
+            "builtinnyc": {"enabled": False},
+        },
+        titles=["technical"],
+        location="",
     )
     assert len(jobs) == 1
 
@@ -485,7 +495,9 @@ def test_discover_sources_includes_greenhouse_and_lever(monkeypatch):
     monkeypatch.setattr(discovery, "fetch_greenhouse_board", fake_greenhouse)
     monkeypatch.setattr(discovery, "fetch_lever_company", fake_lever)
 
-    _, counts = discovery.discover_sources({}, titles=["writer"], platforms={})
+    _, counts = discovery.discover_sources(
+        {"seed_lists": {"enabled": True}}, titles=["writer"], platforms={}
+    )
     assert seen["greenhouse"] == ("gitlab", ["writer"])
     assert seen["lever"] == ("leverdemo", ["writer"])
     assert counts.get("Greenhouse") == 1
@@ -502,8 +514,26 @@ def test_discover_sources_empty_list_falls_back_to_seed(monkeypatch):
         return [normalize_greenhouse(_greenhouse_job(), board)]
 
     monkeypatch.setattr(discovery, "fetch_greenhouse_board", fake_greenhouse)
-    discovery.discover_sources({"greenhouse": {"boards": []}}, titles=["technical"])
+    discovery.discover_sources(
+        {"seed_lists": {"enabled": True}, "greenhouse": {"boards": []}},
+        titles=["technical"],
+    )
     assert seen == ["seedboard"]
+
+
+def test_discover_sources_does_not_read_seed_files_by_default(monkeypatch):
+    monkeypatch.setattr(
+        discovery,
+        "load_greenhouse_boards",
+        lambda **_kwargs: pytest.fail("seed files must remain optional"),
+    )
+    monkeypatch.setattr(
+        discovery,
+        "fetch_greenhouse_board",
+        lambda *_args, **_kwargs: pytest.fail("no board should be requested"),
+    )
+
+    discovery.discover_sources({}, titles=["technical"])
 
 
 def test_discover_sources_explicit_list_replaces_seed(monkeypatch):
@@ -609,15 +639,39 @@ def test_discover_sources_reports_concurrent_greenhouse_failures(monkeypatch, ca
 
 def test_builtin_source_ignores_platforms_key(monkeypatch):
     monkeypatch.setattr(discovery, "_REQUEST_DELAY", 0)
-    _patch_seed_loaders(monkeypatch, load_builtin_categories=["jobs/legal"])
     calls = []
     monkeypatch.setattr(
         discovery,
         "fetch_builtin",
         lambda category, **kwargs: calls.append(category) or [],
     )
-    discovery.discover_sources({}, titles=["writer"], platforms={"builtinnyc": False})
+    discovery.discover_sources(
+        {
+            "builtinnyc": {"enabled": True, "categories": ["jobs/legal"]},
+        },
+        titles=["writer"],
+        platforms={"builtinnyc": False},
+    )
     assert calls == ["jobs/legal"]
+
+
+def test_builtin_does_not_load_categories_from_text_without_seed_opt_in(monkeypatch):
+    monkeypatch.setattr(
+        discovery,
+        "load_builtin_categories",
+        lambda: pytest.fail("seed files must remain optional"),
+    )
+    monkeypatch.setattr(
+        discovery,
+        "fetch_builtin",
+        lambda *_args, **_kwargs: pytest.fail("no category should be requested"),
+    )
+
+    discovery.discover_sources(
+        {"builtinnyc": {"enabled": True}},
+        titles=["writer"],
+        country="US",
+    )
 
 
 def _pay_frame(description: str, **overrides) -> pd.DataFrame:

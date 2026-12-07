@@ -913,6 +913,10 @@ def _ask_platforms(current=None, answers=None):
             location,
         )
     selected = _selected_boards(current)
+    if current is None and country:
+        from engine.sources.locale_boards import sites_for
+
+        selected.update(f"locale_boards:{site}" for site in sites_for(country))
     values = _ask(
         questionary.checkbox(
             "Which boards do you want to search? Employer boards, national boards, "
@@ -1406,12 +1410,17 @@ def _ask_openroles(current=None) -> Optional[dict]:
     from engine.sources import load_openroles_companies
 
     current = current or {}
-    seeded = load_openroles_companies()
-    hint = (
-        f"leave blank to use the {len(seeded)} curated boards"
-        if seeded
-        else "leave blank to skip OpenRoles"
+    use_seed_lists = bool(current.get("seed_lists", {}).get("enabled", False))
+    use_seed_lists = bool(
+        _ask(
+            questionary.confirm(
+                "Use curated employer lists when you do not name companies?",
+                default=use_seed_lists,
+            )
+        )
     )
+    seeded = load_openroles_companies() if use_seed_lists else []
+    hint = f"leave blank to use {len(seeded)} curated boards" if seeded else "enter companies to continue"
     raw = _ask(
         questionary.text(
             "Company slugs, comma-separated (example: figma, stripe, notion; "
@@ -1419,7 +1428,7 @@ def _ask_openroles(current=None) -> Optional[dict]:
             default=", ".join(current.get("companies") or []),
         )
     ) or ""
-    if raw.strip().lower() == "none" or (not raw.strip() and not seeded):
+    if raw.strip().lower() == "none" or (not raw.strip() and not (seeded and use_seed_lists)):
         log.info("OpenRoles skipped.")
         return None
     companies = [company.strip() for company in raw.split(",") if company.strip()]
@@ -1428,9 +1437,7 @@ def _ask_openroles(current=None) -> Optional[dict]:
         "openroles", "ATS platforms:", current.get("ats"), DEFAULT_OPENROLES_ATS
     )
     if not companies:
-        # Leave companies out so the sweep reads the curated list and picks up
-        # every refresh of the seed file.
-        return {"ats": ats}
+        return {"ats": ats, "seed_lists": {"enabled": True}}
     return {"ats": ats, "companies": companies}
 
 
@@ -1478,19 +1485,24 @@ def _ask_ats(current=None) -> dict:
     sources = copy.deepcopy(current.get("sources") or {})
     platforms = dict(current.get("platforms") or {})
 
-    current_ats = [
-        key
-        for key in _ATS_PLATFORM_KEYS
-        if (sources.get(key) or {}).get("enabled", True) and platforms.get(key, True)
-    ]
+    seed_lists = dict(sources.get("seed_lists") or {})
+    seed_lists_enabled = bool(seed_lists.get("enabled", False))
+    current_ats = []
+    for key in _ATS_PLATFORM_KEYS:
+        source = sources.get(key) or {}
+        selected = source.get("enabled") is True or platforms.get(key) is True
+        if seed_lists_enabled and source.get("enabled", True) and platforms.get(key, True):
+            selected = True
+        if selected:
+            current_ats.append(key)
     for key in ("builtinnyc", "computrabajo"):
-        if (sources.get(key) or {}).get("enabled", True):
+        if (sources.get(key) or {}).get("enabled") is True:
             current_ats.append(key)
 
     direct = [key for key in BOARD_CATALOG["ats"] if key != "locale_boards"]
     selected = _ask(
         questionary.checkbox(
-            "Direct ATS and regional boards:",
+            "ATS readers (employer boards need named companies or the optional curated lists):",
             choices=[
                 questionary.Choice(
                     _board_choice_label("ats", BOARD_CATALOG["ats"][key]),
@@ -1538,6 +1550,15 @@ def _ask_ats(current=None) -> dict:
     else:
         local["enabled"] = False
     sources["locale_boards"] = local
+    seed_lists["enabled"] = bool(
+        _ask(
+            questionary.confirm(
+                "Use curated employer lists as a supplement to named boards?",
+                default=seed_lists_enabled,
+            )
+        )
+    )
+    sources["seed_lists"] = seed_lists
     return {"sources": sources, "platforms": platforms}
 
 
@@ -1598,7 +1619,15 @@ def _ask_engines(current: Optional[dict] = None) -> Optional[dict]:
             log.warning("Keep at least one engine, otherwise a sweep finds nothing.")
 
         keep: List[str] = []
-        config: dict = {"enabled": keep}
+        prior_seed_lists = (
+            (current.get("ats") or {}).get("sources", {}).get("seed_lists") or {}
+        )
+        config: dict = {
+            "enabled": keep,
+            "seed_lists": {
+                "enabled": bool(prior_seed_lists.get("enabled", False)),
+            },
+        }
         for name in selected or []:
             if not _ensure_engine_available(name):
                 continue
@@ -1607,13 +1636,22 @@ def _ask_engines(current: Optional[dict] = None) -> Optional[dict]:
                 keep.append(name)
                 continue
             try:
-                engine_config = prompt(dict(current.get(name) or {}))
+                engine_current = dict(current.get(name) or {})
+                if name == "openroles":
+                    engine_current["seed_lists"] = dict(
+                        (current.get("ats") or {}).get("sources", {}).get("seed_lists") or {}
+                    )
+                engine_config = prompt(engine_current)
             except ValueError as exc:
                 log.info("%s settings rejected: %s", name, exc)
                 continue
             if engine_config is None:
                 log.info("%s is off.", name)
                 continue
+            if name == "openroles":
+                seed_lists = engine_config.pop("seed_lists", None)
+                if seed_lists:
+                    config["seed_lists"] = seed_lists
             keep.append(name)
             config[name] = engine_config
     except _GoBack:
@@ -1812,6 +1850,9 @@ def _apply_sources(profile_data: Dict, answers: Optional[dict]) -> None:
     sources["enabled"] = list(answers.get("enabled") or [])
     for name, config in answers.items():
         if name == "enabled":
+            continue
+        if name == "seed_lists":
+            sources[name] = dict(config)
             continue
         if name == "ats" and isinstance(config, dict):
             # `_ask_ats` returns `{sources, platforms}` matching normalize_sources,
@@ -2110,19 +2151,33 @@ def _platform_answers(runtime: dict, platforms: dict) -> dict:
     ats: list = []
     if "ats" in runtime["enabled"]:
         sources = engines["ats"].get("sources") or {}
+        seed_lists_enabled = bool((sources.get("seed_lists") or {}).get("enabled", False))
+        target_fields = {
+            "greenhouse": ("boards",),
+            "ashby": ("orgs",),
+            "lever": ("companies",),
+            "workable": ("slugs",),
+            "smartrecruiters": ("slugs",),
+            "workday": ("boards",),
+            "personio": ("tenants",),
+            "recruitee": ("tenants",),
+            "rippling": ("boards", "slugs"),
+        }
         for key in _ATS_PLATFORM_KEYS:
             block = sources.get(key) or {}
             if "enabled" in block:
                 # A source block wins, because discovery reads it first.
                 on = bool(block.get("enabled")) and platforms.get(key, True)
             else:
-                # No block means discovery's own default: on unless refused.
-                on = bool(platforms.get(key, True))
-            if on:
+                # Legacy platform flags imply curated lists; seedless profiles
+                # only select readers that name boards directly.
+                on = bool(platforms.get(key, seed_lists_enabled))
+            has_targets = any(block.get(field) for field in target_fields.get(key, ()))
+            if on and (seed_lists_enabled or has_targets):
                 ats.append(key)
-        if (sources.get("builtinnyc") or {}).get("enabled", True):
+        if (sources.get("builtinnyc") or {}).get("enabled", False):
             ats.append("builtinnyc")
-        if (sources.get("computrabajo") or {}).get("enabled", True):
+        if (sources.get("computrabajo") or {}).get("enabled", False):
             ats.append("computrabajo")
         local = sources.get("locale_boards") or {}
         if local.get("enabled", False):
@@ -2286,6 +2341,11 @@ def _merge_answers(profile_data: Dict, answers: Dict) -> Dict:
         platforms.pop("custom", None)
     merged["platforms"] = platforms
 
+    sources = dict(merged.get("sources") or {})
+    if "seed_lists" not in sources and not profile_data:
+        sources["seed_lists"] = {"enabled": False}
+    merged["sources"] = sources
+
     if answers.get("sources_dirty"):
         _apply_sources(merged, answers.get("sources"))
     if answers.get("orchestrator_dirty"):
@@ -2394,24 +2454,9 @@ _INTERVIEW_CHOICES = {"formats": ["pdf", "csv", "json"]}
 
 _INTERVIEW_REQUIRED = ("name", "titles", "location", "resume_path")
 
-# What a new profile searches when it names no `sources` block: JobSpy's default
-# sites and the six ATS readers. A picker answer that matches it changes nothing.
-_FRESH_BOARDS = {
-    "jobspy": list(DEFAULT_JOBSPY_SITES),
-    "ats": [
-        "greenhouse",
-        "ashby",
-        "lever",
-        "workable",
-        "workday",
-        "smartrecruiters",
-        "personio",
-        "recruitee",
-        "rippling",
-        "builtinnyc",
-        "computrabajo",
-    ],
-}
+# What a new profile searches when it names no `sources` block. National boards
+# for its selected country join this set when the platform picker opens.
+_FRESH_BOARDS = {"jobspy": list(DEFAULT_JOBSPY_SITES)}
 
 _TRUE_WORDS = ("1", "true", "yes", "on")
 _FALSE_WORDS = ("0", "false", "no", "off", "")

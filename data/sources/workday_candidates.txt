@@ -5,7 +5,7 @@
 # guess in ten answers; that is the cost of guessing tenants, and it is why no
 # line reaches data/sources/workday_boards.txt without a verified posting count.
 #
-# Format: token | employer label | sector
+# Format: token | employer label | sector | optional exact Workday site
 # Add an employer, run the probe, and the seed list grows. Never hand-write a
 # board line: a guessed slug sends a request to someone else's careers site.
 
@@ -85,7 +85,7 @@ bannerhealth | Banner Health | healthcare
 brookdale | Brookdale Senior Living | healthcare
 cigna | Cigna | healthcare
 clevelandclinic | Cleveland Clinic | healthcare
-cvshealth | CVS Health | healthcare
+cvshealth | CVS Health | healthcare | CVS_Health_Careers
 davita | DaVita | healthcare
 duke | Duke Health | healthcare
 elevancehealth | Elevance Health | healthcare
@@ -108,17 +108,22 @@ welltower | Welltower | healthcare
 
 # finance
 americanexpress | American Express | finance
+baincapital | Bain Capital | finance | External_Public
 bankofamerica | Bank of America | finance
 blackrock | BlackRock | finance
+blackstone | Blackstone | finance | Blackstone_Campus_Careers
+cibc | CIBC | finance | search
 citi | Citi | finance
 discover | Discover | finance
 fidelity | Fidelity Investments | finance
 goldmansachs | Goldman Sachs | finance
 jpmc | JPMorgan Chase | finance
 jpmorganchase | JPMorgan Chase | finance
+mastercard | Mastercard | finance | CorporateCareers
 morganstanley | Morgan Stanley | finance
 northerntrust | Northern Trust | finance
 pnc | PNC | finance
+raymondjames | Raymond James | finance | RaymondJamesCareers
 schwab | Charles Schwab | finance
 statestreet | State Street | finance
 truist | Truist | finance
@@ -139,6 +144,7 @@ travelers | Travelers | insurance
 
 # manufacturing
 3m | 3M | manufacturing
+asml | ASML | manufacturing | ASMLEXT1
 bae | BAE Systems | manufacturing
 boeing | Boeing | manufacturing
 caterpillar | Caterpillar | manufacturing
@@ -168,6 +174,10 @@ smithfield | Smithfield Foods | manufacturing
 stellantis | Stellantis | manufacturing
 tysonfoods | Tyson Foods | manufacturing
 whirlpool | Whirlpool | manufacturing
+sonyglobal | Sony | manufacturing | SonyGlobalCareers
+
+# construction
+pultegroup | PulteGroup | construction | PGI
 
 # energy
 aep | American Electric Power | energy
@@ -280,7 +290,7 @@ umich | University of Michigan | public
 unc | University of North Carolina | public
 usf | University of South Florida | public
 utah | University of Utah | public
-utexas | University of Texas at Austin | public
+utaustin | University of Texas at Austin | public | UTstaff
 uva | University of Virginia | public
 uw | University of Washington | public
 vt | Virginia Tech | public

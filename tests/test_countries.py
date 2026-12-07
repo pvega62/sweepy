@@ -267,6 +267,34 @@ def test_a_country_with_no_indeed_route_drops_indeed_and_says_so(monkeypatch):
     assert any("jobspy:indeed" == skip["name"] for skip in skips)
 
 
+def test_jobspy_never_restores_boards_excluded_for_the_search_country():
+    assert discovery._sites_for_country(["indeed", "glassdoor"], "DO", "") == []
+
+
+def test_jobspy_does_not_replace_a_country_excluded_site_with_us_defaults(monkeypatch):
+    def unexpected_scrape(*_args, **_kwargs):
+        raise AssertionError("no compatible JobSpy board should be queried")
+
+    monkeypatch.setattr(discovery, "scrape_all_sync", unexpected_scrape)
+    runtime = {
+        "enabled": ["jobspy"],
+        "engines": {"jobspy": {"sites": ["glassdoor"]}},
+        "orchestrator": {},
+    }
+    skipped = []
+
+    jobs, _counts = discovery.discover_jobs(
+        ["Program Manager"],
+        "Santo Domingo, Dominican Republic",
+        runtime=runtime,
+        country="DO",
+        skipped=skipped,
+    )
+
+    assert jobs == []
+    assert any(item["name"] == "jobspy:glassdoor" for item in skipped)
+
+
 def test_a_salary_floor_never_compares_pounds_to_dollars():
     """A £45,000 London job must not vanish behind a $60,000 floor.
 

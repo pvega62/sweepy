@@ -10,6 +10,7 @@ DEFAULT_JOBSPY_SITES = ["linkedin", "indeed", "glassdoor", "zip_recruiter"]
 DEFAULT_HIREHUNT_SOURCES = ["linkedin", "indeed", "naukri", "internshala", "shine"]
 DEFAULT_JOBDROP_SITES = ["linkedin", "indeed", "google", "glassdoor"]
 DEFAULT_OPENROLES_ATS = ["greenhouse", "lever", "ashby", "workday"]
+DEFAULT_SEED_LISTS_ENABLED = False
 DEFAULT_USER_AGENT = None
 
 # The free keyless feeds ship off. Measured 2026-12-01: a full sweep of all six

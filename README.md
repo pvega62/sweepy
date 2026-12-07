@@ -42,7 +42,7 @@ Sweepy is a free tool that searches job boards and scores each posting against y
 
 ## Features
 
-- **Searches many places at once.** Collects postings from Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Recruitee, Personio, Rippling, Built In NYC, Computrabajo, the national boards of Singapore, Germany, Sweden, Britain, Canada, Colombia, Brazil, the United Arab Emirates, Nigeria, Ghana, Kenya, South Africa, Tunisia, Australia, and New Zealand, LinkedIn, and six public remote-job feeds. None of it needs an account, an API key, or a paid tier.
+- **Searches across supported sources.** New profiles use JobSpy and national boards available for the search country. Add named employer boards or opt into curated lists for ATS readers such as Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Personio, Recruitee, and Rippling. Public feeds and optional keyed aggregators add more sources. Coverage varies by country and source; Sweepy does not claim complete job-market coverage.
 - **Keeps to your area.** Name a city, a state, a list of places, or a ZIP plus a radius. Sweepy drops postings whose location falls outside it and reports how many it dropped. Leave every place setting out and the search covers the whole country.
 - **Works outside the United States.** Any country in the GeoNames gazetteer resolves: `London, UK`, `Santo Domingo, Dominican Republic`, `Kowloon, Hong Kong`, `Timbuktu, Mali`. A radius takes kilometres where a ZIP would mean nothing, and each query goes to that country's Indeed site. See [Outside the United States](#outside-the-united-states) for which countries Indeed serves, and read [Locale caveats](https://pvega62.github.io/software/docs/sweepy/locale-caveats) for what to change in a profile abroad.
 - **Fills the title list for your field.** `search.sectors` names any of the 23 SOC major groups, and Sweepy searches that field's titles and recognizes its role names. Sector 53 sends seven queries and recognizes 37 roles; the whole catalogue sends 190 and recognizes 1,005.
@@ -69,6 +69,30 @@ sweepy
 ```
 
 `pip install -e .` installs every core dependency and registers the `sweepy` command in your Python Scripts folder. Reopen your terminal once so your shell picks up that folder from PATH. Run `sweepy` to start the wizard, or add a command option such as `sweepy --run`. You can also run the script directly with `python swee.py`.
+
+### Check changes before pushing
+
+Install the test tools once:
+
+```bash
+python -m pip install -r requirements.txt -r requirements-dev.txt
+```
+
+Enable the pre-push hook for this checkout:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+On macOS or Linux, also run `chmod +x .githooks/pre-push`.
+
+Before each push, the hook:
+
+- Runs Ruff.
+- Runs the full test suite with coverage.
+- Stops the push if either check fails.
+
+GitHub Actions also checks Python 3.10, 3.11, and 3.12 on Ubuntu.
 
 That one command gives you the four built-in engines. The wizard offers the three optional engines when you need them, and you never install a second requirements file by hand.
 
@@ -258,7 +282,19 @@ A profile that names a service whose variable is unset stops before the first re
 
 ### ATS seed lists
 
-Nine native readers keep a seed file under `data/sources/`: Greenhouse, Ashby, Lever, Workable, SmartRecruiters, Workday, Personio, Recruitee, and Rippling. Each file holds one employer per line, and none of them needs a key:
+Nine native readers have optional employer lists under `data/sources/`: Greenhouse, Ashby, Lever, Workable, SmartRecruiters, Workday, Personio, Recruitee, and Rippling. New profiles leave these lists off. Name employer boards directly or set `sources.seed_lists.enabled: true` to add the curated lists:
+
+Built In NYC uses category paths instead of employer names. Set `sources.builtinnyc.categories` to choose paths directly; an empty list reads `data/sources/builtin_categories.txt` only when seed lists are enabled.
+
+```yaml
+sources:
+  seed_lists:
+    enabled: true
+  greenhouse:
+    boards: [] # empty uses the curated list only when seed lists are enabled
+```
+
+Named board ids work even when seed lists stay off. A profile that opts in needs no API key for these readers:
 
 ```text
 monzo       # 61 postings, UK, GB
@@ -282,8 +318,10 @@ nvidia.wd5/NVIDIAExternalCareerSite   # 2000 postings, tech, NVIDIA
 
 ```yaml
 sources:
+  seed_lists:
+    enabled: true
   workday:
-    boards: ["nvidia.wd5/NVIDIAExternalCareerSite"]
+    boards: [] # empty uses curated boards because seed_lists is enabled
     pages: 3
     max_details: 15
     max_boards: 40   # seed mode reads the biggest boards first, capped here
@@ -298,7 +336,7 @@ sources:
     max_searches: 6
 ```
 
-With no `boards` listed, Sweepy reads the seed file, biggest board first, capped at `max_boards` so a long seed list never turns one sweep into hundreds of requests.
+With no `boards` listed, Sweepy reads the seed file only when `sources.seed_lists.enabled` is true. It reads the biggest board first and caps the list at `max_boards`.
 
 Each seed ends with the country it serves, or `ALL` when the employer hires through one board in several countries. A London profile keeps the British seeds and the global ones. A Berlin profile keeps the German seeds and the global ones. Five global boards are live today: Maersk, Salesforce, Cisco, Intel, and PPG, each verified with postings from more than one country. Two Canadian boards, Aviva Canada and BMO, complete the set. Before this, `load_workday_boards` answered a non-US profile with nothing, so the deepest keyless source was empty abroad.
 
@@ -319,7 +357,7 @@ Workday doesn't always publish a city. Some employers write a site name instead,
 
 Add one board with `python tools/probe_workday.py "Employer Name"`, which probes the public endpoint and writes a line only when the board answers.
 
-The seed list is renewable, not hand-maintained. `data/sources/workday_candidates.txt` holds 278 US employers across 17 sectors with a sector tag: 64 public-sector candidates, since public universities and public health systems are the part of government that runs Workday, plus 16 law firms and 11 staffing agencies. The batch probe verifies each one:
+The seed list is renewable, not hand-maintained. `data/sources/workday_candidates.txt` holds 286 employers across 18 sectors with a sector tag: 64 public-sector candidates, since public universities and public health systems are the part of government that runs Workday, plus 16 law firms and 11 staffing agencies. Candidate rows can include an exact Workday site name when common-name probing misses the board. The batch probe verifies each one:
 
 ```bash
 python tools/probe_workday_seeds.py                 # hunt the candidates not yet seeded
@@ -392,15 +430,17 @@ The profile wizard's platform step lists every board Sweepy can search, grouped 
 | `openroles` (4) | Greenhouse, Lever, Ashby, Workday | `needs download`, and needs company slugs |
 | `jobdrop` (33) | Google, Wellfound, Workday, iCIMS, Dice, USAJobs, Handshake, and more | `needs download`, and conflicts with JobSpy |
 
-Each row shows its engine and install state, such as `Indeed  [jobspy · built in]` or `Wellfound  [jobdrop · needs download]`. National boards appear in their own `locale_boards` group for the location's country (for example `Reed  [national · GB]` in London or `MyCareersFuture  [national · SG]` in Singapore); ticking one turns `locale_boards` on with that site. You see the tag before you commit to the choice. Tick a board from an engine with no local install and the wizard prints the command that installs it. An installed engine shows `installed` instead. Reopening a saved profile shows its current boards already ticked. Sweepy keeps a board from an uninstalled engine in the profile, and the sweep skips that engine with a warning until the install finishes.
+Each row shows its engine and install state, such as `Indeed  [jobspy · built in]` or `Wellfound  [jobdrop · needs download]`. National boards appear in their own `locale_boards` group for the location's country (for example `Reed  [national · GB]` in London or `MyCareersFuture  [national · SG]` in Singapore); new profiles select the boards available for their search country. You see the tag before you commit to the choice. Tick a board from an engine with no local install and the wizard prints the command that installs it. An installed engine shows `installed` instead. Reopening a saved profile shows its current boards already ticked. Sweepy keeps a board from an uninstalled engine in the profile, and the sweep skips that engine with a warning until the install finishes.
 
-Inside **Sweepy's Toolbox > Manage job engines > Choose engines and settings**, selecting `ats` opens the direct ATS checklist and the national-board opt-in, and selecting `free_api` opens the public feed checklist.
+Inside **Sweepy's Toolbox > Manage job engines > Choose engines and settings**, selecting `ats` opens the ATS-reader checklist, national-board settings, and an opt-in for curated employer lists. Named employer board ids continue to work when that opt-in stays off. Selecting `free_api` opens the public-feed checklist.
 
 ### Engine settings
 
 ```yaml
 sources:
   enabled: [jobspy, ats, openroles]
+  seed_lists:
+    enabled: false
   greenhouse:
     discovery: broad
     concurrency: 20
@@ -431,7 +471,7 @@ orchestrator:
     cooldown_seconds: 30
 ```
 
-Older profiles keep working. The board booleans under `sources.jobspy` still turn individual JobSpy boards on and off. Any profile without a `sources.enabled` list defaults to JobSpy plus the built-in ATS readers.
+Older profiles keep working. The board booleans under `sources.jobspy` still turn individual JobSpy boards on and off. When a profile omits `sources.enabled`, Sweepy runs JobSpy and enables national boards that serve the search country. Employer ATS readers need named board ids or the explicit `sources.seed_lists.enabled: true` option.
 
 - **Descriptions stay on by default.** Scoring matches posting text against your resume. Turn `fetch_descriptions` off only if you accept weaker matches for a faster sweep.
 - **LinkedIn gets a second between titles.** JobSpy sends one request per title, and back-to-back requests trip LinkedIn's limiter. A refused title contributes nothing to the sweep. `sources.jobspy.request_delay_seconds` defaults to 1, and a `429` gets one retry after about eight seconds. Set `rate_limit_retries: 0` to turn the retry off, and `rate_limit_backoff_seconds` to change the wait.
@@ -479,7 +519,7 @@ search:
 - **`min_salary` is in the profile country's currency.** Sweepy bundles no exchange rates. A posting priced in another currency is never dropped for being under the floor, because a stale rate would hide real jobs.
 - **Each query goes to that country's Indeed site.** `country: GB` asks indeed.co.uk; the American site isn't asked. Indeed publishes a site for 71 of 252 countries. The rest, including the Dominican Republic, Laos, Mali, and Russia, get LinkedIn and the public remote feeds, and the report names the gap instead of printing an empty sweep.
 - **The handoff leaves out the channels that don't exist there.** A London sweep links `uk.indeed.com` and drops ZipRecruiter, GovernmentJobs, Snagajob, and Craigslist, because `www.indeed.com` and `london.craigslist.org` both point at North America. In a country Indeed doesn't serve, the handoff block is empty and the report says why.
-- **A Workday seed belongs to one country, or to every country.** A profile reads the seeds tagged with its own country plus the global ones, and says so when a country has none rather than spending requests on Ohio. Seven of the 36 verified seeds answer outside the United States today: Maersk, Salesforce, Cisco, Intel, and PPG as global boards, and Aviva Canada and BMO as Canadian boards.
+- **A Workday seed belongs to one country, or to every country.** A profile reads the seeds tagged with its own country plus the global ones, and says so when a country has none rather than spending requests on Ohio. Thirteen of the 46 verified seeds answer outside the United States today: Maersk, Salesforce, Cisco, Intel, PPG, Mastercard, ASML, Sony, Blackstone, and Bain Capital as global boards, and Aviva Canada, BMO, and CIBC as Canadian boards.
 - **Titles follow the language.** A sector carries local titles beside its English canonicals: `sales assistant` and `staff nurse` for Britain, `ejecutivo de ventas` and `enfermero` for Spain and Latin America, plus French, German, Portuguese, and Italian equivalents for sales. Nine locales are available: `en-GB`, `en-CA`, `es`, `fr`, `de`, `pt`, `it`, `sv`, and `nl`. The country in `location` selects them. A London profile asks for `staff nurse` and a Santo Domingo profile asks for `ejecutivo de ventas` with no extra setting. A local title costs a request, so it gets its own allowance: `max_locale_queries` (default 4) caps how many are sent, and the rest still recognize postings. Set `locale` to override the country, or write `title_aliases` to add equivalents the sectors miss. Sweepy searches those too.
 - **Seventeen sectors speak British English, and three speak Canadian.** A London warehouse profile now searches `warehouse operative`, `transport manager`, and `distribution centre manager`. A British hospital searches `healthcare assistant` and `carer`. A Toronto clinic searches `registered practical nurse`. Canadian English sits in its own `en-CA` block because it shares most titles with the American list. A sector with no `en-GB` block keeps the canonicals. An American sweep sends exactly the queries it sent before. Swedish and Dutch sit in the four sectors that hire across those markets: computer and mathematical, sales, office and administrative support, and transportation.
 

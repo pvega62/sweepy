@@ -310,9 +310,11 @@ platforms:
 # explicitly pins the set instead.
 
 # ─── Sources ─────────────────────────────────────
-# Empty boards/orgs/slugs/categories fall back to the curated seed lists in
-# data/sources/. Each source also honors its platforms.<x> flag.
+# Empty boards/orgs/slugs/tenants do not load employer lists by default.
+# Enable sources.seed_lists below only when you want curated lists as supplements.
 sources:
+  seed_lists:
+    enabled: false
   # enabled: [jobspy, ats]
   jobspy:
     linkedin: true
@@ -359,8 +361,8 @@ sources:
     enabled: true
     boards: []          # e.g. ["rippling"] — ats.rippling.com/{board}/jobs
   # Workday reads the JSON its public careers page fetches, so no key and no
-  # browser are involved. An empty `boards` list falls back to the verified seeds
-  # in data/sources/workday_boards.txt. `limit` is 20 per page on Workday's side,
+  # browser are involved. An empty `boards` list stays empty unless you enable
+  # `sources.seed_lists.enabled`. `limit` is 20 per page on Workday's side,
   # so `pages` trades requests for coverage and `max_details` bounds how many
   # posting bodies arrive with the list. A board bigger than `pages` x 20 is
   # searched by title instead of paged, which reaches a posting hundreds of rows

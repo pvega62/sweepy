@@ -3,6 +3,7 @@
 # token is the board's name on that ATS: acme for Greenhouse, Lever and Ashby;
 # tenant.wdN/Site for Workday. Regenerate with tools/probe_openroles_seeds.py;
 # never guess a line.
+lever:stanford               # 7 postings, education, Stanford
 greenhouse:stripe            # 300+ postings, fintech, Stripe, US
 greenhouse:brex              # 276 postings, fintech, Brex, US
 greenhouse:coinbase          # 260 postings, fintech, Coinbase, US
@@ -22,6 +23,7 @@ lever:includedhealth         # 40 postings, health, Included Health, US
 ashby:virtahealth            # 22 postings, health, Virta Health, US
 greenhouse:hazel             # 19 postings, health, Hazel Health, US
 greenhouse:swordhealth       # 18 postings, health, Sword Health, US
+greenhouse:paulweiss         # 3 postings, legal, Paul, Weiss
 greenhouse:flexport          # 216 postings, logistics, Flexport, US
 greenhouse:shipmonk          # 61 postings, logistics, Shipmonk, US
 lever:loadsmart              # 13 postings, logistics, Loadsmart, US

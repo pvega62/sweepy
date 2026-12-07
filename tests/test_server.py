@@ -415,6 +415,45 @@ def test_get_results_excludes_export_files(tmp_path, monkeypatch):
     assert data["result_file"].endswith("foo_2026-01-01.json")
 
 
+def test_get_results_excludes_persisted_session_file(tmp_path, monkeypatch):
+    results = tmp_path / "results"
+    results.mkdir()
+    result_path = results / "foo_2026-01-01.json"
+    result_path.write_text(json.dumps([{"title": "Sweep result"}]))
+    (results / server._SESSION_FILENAME).write_text(
+        json.dumps({"jobs": [{"title": "Session card"}]})
+    )
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+
+    data = json.loads(server.get_results(results_dir="results"))
+
+    assert data["status"] == "ok"
+    assert data["result_file"] == str(result_path)
+    assert data["top_roles"][0]["title"] == "Sweep result"
+
+
+def test_get_results_defaults_to_the_active_session_profile(tmp_path, monkeypatch):
+    results = tmp_path / "results"
+    results.mkdir()
+    writer_result = results / "tech_writer_2026-01-01.json"
+    warehouse_result = results / "warehouse_ops_2026-01-02.json"
+    writer_result.write_text(json.dumps([{"title": "Writer role"}]))
+    warehouse_result.write_text(json.dumps([{"title": "Warehouse role"}]))
+    os.utime(writer_result, (1, 1))
+    os.utime(warehouse_result, (2, 2))
+    (results / server._SESSION_FILENAME).write_text(
+        json.dumps({"profile_stem": "tech_writer", "jobs": []})
+    )
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+
+    data = json.loads(server.get_results(results_dir="results"))
+
+    assert data["status"] == "ok"
+    assert data["profile_stem"] == "tech_writer"
+    assert data["result_file"] == str(writer_result)
+    assert data["top_roles"][0]["title"] == "Writer role"
+
+
 def test_get_results_clamps_limit(tmp_path, monkeypatch):
     results = tmp_path / "results"
     results.mkdir()
@@ -763,6 +802,27 @@ def test_get_jobs_repeats_the_notes_after_a_session_reload(
     data = json.loads(server.get_jobs(results_dir=str(tmp_path)))
 
     assert data["notes"] == notes
+
+
+def test_get_jobs_rejects_a_profile_that_does_not_match_the_saved_session(
+    tmp_path, monkeypatch, reset_session
+):
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    (tmp_path / server._SESSION_FILENAME).write_text(
+        json.dumps(
+            {
+                "profile_stem": "tech_writer",
+                "jobs": [_card()],
+            }
+        )
+    )
+
+    data = json.loads(
+        server.get_jobs(profile_stem="warehouse_ops", results_dir=str(tmp_path))
+    )
+
+    assert data["status"] == "error"
+    assert "does not match the persisted session profile" in data["message"]
 
 
 def test_run_sweep_forwards_deduplicate_option(monkeypatch, tmp_path, reset_session):

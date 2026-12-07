@@ -167,7 +167,10 @@ def test_discover_sources_calls_smartrecruiters(monkeypatch):
     )
 
     jobs, counts = discovery.discover_sources(
-        {"builtinnyc": {"enabled": False}},
+        {
+            "builtinnyc": {"enabled": False},
+            "seed_lists": {"enabled": True},
+        },
         titles=["warehouse supervisor"],
     )
     assert len(jobs) == 1

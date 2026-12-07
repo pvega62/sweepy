@@ -1,0 +1,4 @@
+# Auto-harvested recruitee slugs (separate from curated seeds).
+# Lines starting with '#' are ignored.
+geodis
+ppg

@@ -141,14 +141,15 @@ platforms:
       domain: "breezy.hr"
       enabled: true
 
-# Deterministic (no-key) sources. An empty boards/orgs/slugs/tenants list falls
-# back to the curated seed lists in data/sources/, where each line keeps the
-# posting count that proved it and the country the employer hires in. A profile
-# reads the lines tagged for its own country plus the `ALL` lines, so a Sydney
-# sweep never asks a Berlin board. An untagged line reads as American for Workday,
-# and as open to every profile for the other eight readers.
+# Deterministic (no-key) sources. Add employer board ids directly, or opt into
+# curated seed lists with `sources.seed_lists.enabled`. Seed lists default off,
+# so a new profile does not depend on bundled employer text files.
 sources:
-  # Optional. When omitted, Sweepy enables JobSpy plus the native ATS readers.
+  seed_lists:
+    enabled: false
+  # When omitted, Sweepy uses JobSpy and supported national boards for the
+  # search country. Add `ats` here to enable the national-board readers.
+  # Named employer boards also enable their ATS readers automatically.
   # Optional engines (`hirehunt`, `openroles`, `jobdrop`) need their library
   # installed first. `sweepy --install-engines all` installs the compatible engines.
   # Install jobdrop separately with
@@ -207,8 +208,8 @@ sources:
   # browser are involved. Workday offers no directory of its boards, so
   # `data/sources/workday_candidates.txt` holds the employer universe and
   # `python tools/probe_workday_seeds.py --merge` writes the boards that answered.
-  # An empty `boards` list falls back to the verified seeds in
-  # data/sources/workday_boards.txt, biggest board first. Workday answers twenty
+  # An empty `boards` list stays empty unless you enable
+  # `sources.seed_lists.enabled`. Workday answers twenty
   # postings a page, so `pages` trades requests for coverage, `max_details` bounds
   # how many posting bodies arrive with the list, and a board larger than
   # `pages` x 20 is searched by title instead of paged, which reaches a posting
@@ -223,7 +224,7 @@ sources:
     search: true        # false reads pages only, which misses old postings
     max_searches: 6     # titles asked per board when the reader searches it
   builtinnyc:
-    enabled: true
+    enabled: false
     categories: []      # e.g. ["jobs/technical-writer"]
     detail_pages: false # read each posting's full text (Built In rate-limits these pages)
   # Computrabajo runs one site per Latin American country and reads only where one
@@ -232,15 +233,14 @@ sources:
   # JobPosting with the full body. The board prints Spanish, so a sector's local
   # titles are the words that work.
   computrabajo:
-    enabled: true
+    enabled: false
     queries: []         # e.g. ["ejecutivo de ventas"]; empty uses the local titles
     max_searches: 6     # titles asked of the board per sweep
     max_details: 16     # posting pages read per sweep, across every title
     detail_pages: true
   # National boards: one site per market, and each answers only for its own
-  # country. They start off, so an American profile makes no request, and turning
-  # the block on is enough, because the country gate picks the board that serves
-  # your search. `sites` narrows to the ones you name.
+  # country. An implicit ATS setup enables supported boards for the search
+  # country. Set `enabled: true` when you explicitly choose `sources.enabled`.
   #   mcf      MyCareersFuture (SG)     ba       Arbeitsagentur Jobsuche (DE)
   #   mjm:ng   MyJobMag (NG)            mjm:ke   MyJobMag (KE)
   #   mjm:za   MyJobMag (ZA)            cj       CareerJunction (ZA)
@@ -253,9 +253,8 @@ sources:
   #   qldjob   Queensland Government (AU, state board)
   #   ethical  EthicalJobs (AU, national not-for-profit board)
   #   nzgovt   New Zealand Government (NZ)
-  # The log names the board your market has even while this stays off.
   locale_boards:
-    enabled: false
+    enabled: true
     sites: []           # e.g. ["ba"], ["mjm:ng", "cj"]; empty uses every board for your country
     queries: []         # e.g. ["Lagerlogistik"]; empty uses the local titles
     max_searches: 6     # titles asked of each board per sweep

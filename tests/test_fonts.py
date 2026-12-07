@@ -7,6 +7,8 @@ complete. These tests pin the chooser and one full round trip through the page.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 
@@ -42,15 +44,12 @@ def test_a_missing_font_falls_back_to_helvetica(monkeypatch):
     )
 
 
-def test_glyph_zero_counts_as_missing():
+def test_glyph_zero_counts_as_missing(monkeypatch):
     """A character with no glyph maps to 0, which draws an empty box."""
     fonts = _fonts()
-    regular, _bold, _italic, family = fonts.choose(["London, UK"])
-    if family is None:
-        pytest.skip("no TrueType font is installed")
-    table = fonts.pdfmetrics.getFont(regular).face.charToGlyph
-    assert 0 not in fonts._glyphs(regular)
-    assert any(glyph == 0 for glyph in table.values())
+    face = SimpleNamespace(charToGlyph={ord("A"): 1, ord("B"): 0})
+    monkeypatch.setattr(fonts.pdfmetrics, "getFont", lambda _name: SimpleNamespace(face=face))
+    assert fonts._glyphs("synthetic") == {ord("A")}
 
 
 @pytest.mark.parametrize(

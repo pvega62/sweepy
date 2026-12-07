@@ -27,3 +27,4 @@ devrev
 flexport
 coreweave
 covar
+paulweiss

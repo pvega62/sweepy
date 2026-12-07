@@ -22,6 +22,8 @@ resume:
   keywords_weight: 1.5
 
 sources:
+  seed_lists:
+    enabled: true
   # jobspy keeps the query engines. Indeed routes to indeed.co.uk from this
   # location; Glassdoor and ZipRecruiter point at North America, so they stay off.
   enabled: [jobspy, ats]
@@ -30,10 +32,10 @@ sources:
     sites: [linkedin, indeed]
     fetch_descriptions: false
 
-  # The native ATS readers now filter their seed lists by country, so a London
+  # The native ATS readers filter their optional seed lists by country, so a London
   # profile reads the British and multinational boards and skips the American
   # ones. Measured 2026-12-02: Greenhouse 12 seeds, Ashby 32, Lever 6, Workable 9,
-  # SmartRecruiters 7, Workday 5. An empty list reads the seed file.
+  # SmartRecruiters 7, Workday 5. An empty list reads the seed file when opted in.
   greenhouse:
     enabled: true
     boards: []

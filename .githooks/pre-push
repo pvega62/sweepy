@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+echo "Running Ruff..."
+python -m ruff check .
+
+echo "Running the test suite..."
+python -m pytest -q \
+    --cov=swee \
+    --cov=server \
+    --cov=engine.scorer \
+    --cov-report=term

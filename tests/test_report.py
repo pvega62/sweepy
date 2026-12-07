@@ -398,7 +398,14 @@ def test_playbook_text_renders_literally(tmp_path):
     assert "Next line" in text
 
 
-def test_playbook_reserves_space_only_on_the_last_page(tmp_path):
+def test_playbook_reserves_space_only_on_the_last_page(tmp_path, monkeypatch):
+    import engine.report as report
+
+    monkeypatch.setattr(
+        report,
+        "choose_font",
+        lambda _texts: ("Helvetica", "Helvetica-Bold", "Helvetica-Oblique", None),
+    )
     path = str(tmp_path / "r.pdf")
     tall = "PROBE\n" + "\n".join(f"line {i}" for i in range(20))
     cards = [_card(i) for i in range(1, 25)]
