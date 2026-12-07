@@ -92,6 +92,8 @@ Before each push, the hook:
 - Runs the full test suite with coverage.
 - Stops the push if either check fails.
 
+The hook uses the first interpreter that actually runs, trying `python`, `python3`, then `py -3`. That fallback matters on Windows, where the Microsoft Store alias can shadow `python` with a stub that exits 9009 before Ruff starts.
+
 GitHub Actions also checks Python 3.10, 3.11, and 3.12 on Ubuntu.
 
 That one command gives you the four built-in engines. The wizard offers the three optional engines when you need them, and you never install a second requirements file by hand.
