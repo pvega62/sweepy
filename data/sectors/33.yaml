@@ -1,0 +1,98 @@
+# 33 — Protective Service
+sector: "33"
+name: Protective Service
+soc_group: "33-0000"
+coverage: medium
+
+titles:
+  - security officer
+  - police officer
+  - firefighter
+  - correctional officer
+  - dispatcher
+  - loss prevention specialist
+  - emergency management specialist
+  - security supervisor
+
+aliases:
+  "security officer":
+    - security guard
+    - unarmed security officer
+    - armed security officer
+    - security specialist
+    - security professional
+    - access control officer
+  "police officer":
+    - patrol officer
+    - police recruit
+    - deputy sheriff
+    - law enforcement officer
+    - trooper
+  "firefighter":
+    - fire fighter
+    - firefighter paramedic
+    - wildland firefighter
+    - fire rescue
+  "correctional officer":
+    - corrections officer
+    - detention officer
+    - jailer
+    - correctional deputy
+  "dispatcher":
+    - 911 dispatcher
+    - emergency dispatcher
+    - public safety dispatcher
+    - call taker
+  "loss prevention specialist":
+    - loss prevention associate
+    - loss prevention agent
+    - asset protection associate
+    - asset protection specialist
+  "emergency management specialist":
+    - emergency management coordinator
+    - emergency preparedness specialist
+    - disaster response specialist
+  "security supervisor":
+    - shift supervisor
+    - security site supervisor
+    - guard supervisor
+
+# Local titles. Britain licenses a "door supervisor", hires a "prison officer",
+# and calls the police rank a "police constable".
+locales:
+  en-GB:
+    search:
+      "security officer": [security guard, door supervisor]
+      "police officer": [police constable]
+      "correctional officer": [prison officer]
+      "dispatcher": [control room operator]
+      "loss prevention specialist": [retail security officer]
+      "security supervisor": [security team leader]
+
+exclude_titles:
+  - security engineer
+  - software engineer
+  - cybersecurity analyst
+  - information security
+  - registered nurse
+
+credentials:
+  common:
+    - guard card
+    - POST certification
+    - CPR
+    - first responder
+    - security clearance
+    - driver's license
+
+shifts:
+  - 1st shift
+  - 2nd shift
+  - 3rd shift
+  - overnight
+  - weekend
+
+notes: >
+  Private guard work publishes; sworn public safety hiring runs through civil
+  service exams and municipal NEOGOV sites, so the readable half is contract
+  security. "Security engineer" is excluded because it means software.

@@ -1,0 +1,106 @@
+# 21 — Community and Social Service
+sector: "21"
+name: Community and Social Service
+soc_group: "21-0000"
+coverage: medium
+
+titles:
+  - social worker
+  - case manager
+  - counselor
+  - substance abuse counselor
+  - mental health counselor
+  - community health worker
+  - school counselor
+  - behavioral health clinician
+
+aliases:
+  "social worker":
+    - licensed social worker
+    - lcsw
+    - lmsw
+    - clinical social worker
+    - medical social worker
+    - child welfare social worker
+    - social work case manager
+  "case manager":
+    - case worker
+    - care coordinator
+    - service coordinator
+    - support coordinator
+    - social services coordinator
+    - housing case manager
+  "counselor":
+    - licensed counselor
+    - lpc
+    - lmhc
+    - rehabilitation counselor
+    - addiction counselor
+    - crisis counselor
+  "substance abuse counselor":
+    - casac
+    - sud counselor
+    - chemical dependency counselor
+    - recovery counselor
+    - addiction specialist
+  "mental health counselor":
+    - behavioral health counselor
+    - outpatient therapist
+    - psychotherapist
+    - mental health therapist
+    - clinician
+  "community health worker":
+    - chw
+    - community health advocate
+    - outreach worker
+    - peer support specialist
+    - navigator
+  "school counselor":
+    - guidance counselor
+    - academic advisor
+    - student support counselor
+  "behavioral health clinician":
+    - licensed clinician
+    - behavioral clinician
+    - mental health clinician
+    - clinical therapist
+
+# Local titles. Britain spells it "counsellor", and a local authority advertises
+# a "care manager" or a "support coordinator" rather than a case manager.
+locales:
+  en-GB:
+    search:
+      "counselor": [counsellor]
+      "case manager": [care manager, support coordinator]
+      "community health worker": [community support worker]
+      "school counselor": [pastoral support worker]
+    match:
+      "mental health counselor": [mental health practitioner]
+      "behavioral health clinician": [psychological wellbeing practitioner]
+      "substance abuse counselor": [drug and alcohol worker]
+
+exclude_titles:
+  - registered nurse
+  - software engineer
+  - sales associate
+  - warehouse associate
+
+credentials:
+  common:
+    - LMSW
+    - LCSW
+    - LPC
+    - CASAC
+    - bilingual Spanish
+    - driver's license
+
+shifts:
+  - 1st shift
+  - evening
+  - weekend
+  - on-call
+
+notes: >
+  Nonprofits publish through Workable and small local boards; county agencies
+  use NEOGOV, which Sweepy does not read. The assisted-handoff links matter more
+  here than the posting count does.

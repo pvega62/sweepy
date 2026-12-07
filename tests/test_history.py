@@ -178,3 +178,76 @@ def test_unreadable_database_degrades_to_no_history(tmp_path):
     assert history.prune() == 0
     assert history.clear("profile") == 0
     assert history.stats("profile")["count"] == 0
+
+
+# --- Dead-link tombstones ----------------------------------------------------
+# A dead link is a fact about the board, not a record of what was reported, so
+# tombstones run even when the seen-jobs history is off.
+
+
+def test_record_dead_then_filter_known_dead_hides_the_posting(tmp_path):
+    history = _history(tmp_path)
+    job = _job(url="https://example.com/jobs/gone")
+
+    assert history.record_dead([{**job, "reason": "HTTP 404"}], "scope") == 1
+
+    fresh, known = history.filter_known_dead([job], "scope")
+
+    assert fresh == []
+    assert [entry["url"] for entry in known] == [job["url"]]
+
+
+def test_tombstones_survive_history_being_disabled(tmp_path):
+    from engine.history import build_history
+
+    history = build_history(
+        {"history": {"enabled": False, "path": str(tmp_path / "history.db")}}
+    )
+    job = _job(url="https://example.com/jobs/gone")
+
+    assert history is not None
+    assert history.reporting is False
+
+    history.record_dead([job], "scope")
+
+    assert len(history.filter_known_dead([job], "scope")[1]) == 1
+
+
+def test_build_history_returns_none_only_when_both_switches_are_off():
+    from engine.history import build_history
+
+    assert build_history({"history": {"enabled": False, "dead_ttl_days": 0}}) is None
+    assert build_history({"history": {"enabled": False}}) is not None
+    assert build_history({"history": {"enabled": True, "dead_ttl_days": 0}}) is not None
+
+
+def test_zero_dead_ttl_turns_tombstones_off(tmp_path):
+    history = _history(tmp_path, dead_ttl_days=0)
+    job = _job(url="https://example.com/jobs/gone")
+
+    assert history.record_dead([job], "scope") == 0
+    assert history.filter_known_dead([job], "scope") == ([job], [])
+    assert history.prune_dead() == 0
+
+
+def test_prune_dead_drops_expired_tombstones(tmp_path):
+    history = _history(tmp_path, dead_ttl_days=1)
+    job = _job(url="https://example.com/jobs/gone")
+
+    history.record_dead([job], "scope")
+    with sqlite3.connect(history.path) as conn:
+        conn.execute("UPDATE dead_jobs SET checked_at = 0")
+        conn.commit()
+
+    assert history.prune_dead() == 1
+    assert history.filter_known_dead([job], "scope") == ([job], [])
+
+
+def test_tombstones_are_scoped_per_profile(tmp_path):
+    history = _history(tmp_path)
+    job = _job(url="https://example.com/jobs/gone")
+
+    history.record_dead([job], "writer")
+
+    assert history.filter_known_dead([job], "writer") == ([], [job])
+    assert history.filter_known_dead([job], "warehouse") == ([job], [])

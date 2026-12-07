@@ -1,0 +1,92 @@
+# Employers to resolve through openroles.detect(), grouped by sector so
+# --sector refreshes one group at a time. A name that does not resolve is
+# printed and dropped; never hand-write a board.
+# Format: name | sector | country
+
+figma             | tech      | US
+notion            | tech      | US
+datadog           | tech      | US
+mongodb           | tech      | US
+gitlab            | tech      | US
+vercel            | tech      | US
+linear            | tech      | US
+retool            | tech      | US
+airtable          | tech      | US
+asana             | tech      | US
+dropbox           | tech      | US
+discord           | tech      | US
+duolingo          | tech      | US
+grammarly         | tech      | US
+canva             | tech      | US
+atlassian         | tech      | US
+twilio            | tech      | US
+cloudflare        | tech      | US
+sentry            | tech      | US
+amplitude         | tech      | US
+
+stripe            | fintech   | US
+ramp              | fintech   | US
+brex              | fintech   | US
+plaid             | fintech   | US
+coinbase          | fintech   | US
+robinhood         | fintech   | US
+chime             | fintech   | US
+sofi              | fintech   | US
+affirm            | fintech   | US
+marqeta           | fintech   | US
+mercury           | fintech   | US
+betterment        | fintech   | US
+
+target            | retail    | US
+lidl us           | retail    | US
+wayfair           | retail    | US
+chewy             | retail    | US
+etsy              | retail    | US
+shopify           | retail    | US
+instacart         | retail    | US
+doordash          | retail    | US
+gopuff            | retail    | US
+warby parker      | retail    | US
+allbirds          | retail    | US
+glossier          | retail    | US
+everlane          | retail    | US
+thredup           | retail    | US
+poshmark          | retail    | US
+stitch fix        | retail    | US
+brooklinen        | retail    | US
+untuckit          | retail    | US
+
+flexport          | logistics | US
+project44         | logistics | US
+flexe             | logistics | US
+stord             | logistics | US
+fourkites         | logistics | US
+loadsmart         | logistics | US
+transfix          | logistics | US
+shipwell          | logistics | US
+veho              | logistics | US
+shipmonk          | logistics | US
+narvar            | logistics | US
+
+oscar             | health    | US
+headway           | health    | US
+spring health     | health    | US
+hims              | health    | US
+onemedical        | health    | US
+cedar             | health    | US
+zocdoc            | health    | US
+included health   | health    | US
+virta health      | health    | US
+carbon health     | health    | US
+devoted health    | health    | US
+alignment healthcare | health | US
+hazel health      | health    | US
+sword health      | health    | US
+
+reddit            | media     | US
+vox media         | media     | US
+axios             | media     | US
+the athletic      | media     | US
+buzzfeed          | media     | US
+medium            | media     | US
+substack          | media     | US

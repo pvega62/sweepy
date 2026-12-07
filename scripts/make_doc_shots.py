@@ -4,9 +4,10 @@ Every image in this set comes from the product rather than from a mock:
 
 * the launchpad panels build ``engine.config._wizard_menu_select`` and read its
   ``FormattedTextControl`` fragments, so tile names and layout track the code;
-* the prompt and menu panels capture the message and choices that
+* the prompt, menu, and checkbox panels capture the message and choices that
   ``engine.config`` passes to questionary, then lay them out the way
-  questionary 2.1.1 draws them;
+  questionary 2.1.1 draws them. The board picker supplies two panels: the four
+  built-in engine groups, and the national-board group for one country;
 * the stage panel reads the ``log_fn`` stage lines out of ``swee.py``;
 * the card panels take their text and colors from a rendered report PDF.
 
@@ -248,6 +249,79 @@ def captured_menu(choices_source) -> Tuple[str, List[str]]:
     return captured["message"], captured["choices"]
 
 
+def captured_checkbox(ask, *args, **kwargs) -> Tuple[str, List[object]]:
+    """Run a wizard step with questionary stubbed and return its prompt and choices."""
+    original_checkbox = config.questionary.checkbox
+    original_ask = config._ask
+    captured: dict = {"message": "", "choices": []}
+
+    def fake_checkbox(message, **inner):
+        captured["message"] = message
+        captured["choices"] = list(inner.get("choices") or [])
+        raise config._GoBack()
+
+    config.questionary.checkbox = fake_checkbox
+    config._ask = lambda _question: None
+    try:
+        ask(*args, **kwargs)
+    except config._GoBack:
+        pass
+    finally:
+        config.questionary.checkbox = original_checkbox
+        config._ask = original_ask
+    return captured["message"], captured["choices"]
+
+
+def checkbox_runs(
+    message: str,
+    choices: Sequence[object],
+    group: str = "",
+    pointed_at: Optional[int] = None,
+) -> List[List[Run]]:
+    """Draw a questionary checkbox panel the way questionary 2.1.1 draws it.
+
+    ``group`` keeps one engine's block. The separator above a group carries the
+    engine name, so the block stays readable when the panel is a crop of a
+    longer list.
+    """
+    table = prompt_style()
+    qmark = table["qmark"]
+    question = table["question"]
+    pointer = table["pointer"]
+    highlighted = table["highlighted"]
+    plain = table["text"]
+    muted = table.get("instruction", plain)
+
+    if pointed_at is None:
+        pointed_at = next(
+            (
+                index
+                for index, choice in enumerate(choices)
+                if type(choice).__name__ != "Separator"
+            ),
+            0,
+        )
+
+    rows: List[List[Run]] = [[run("?", qmark), run(f" {message} ", question)]]
+    inside = not group
+    for index, choice in enumerate(choices):
+        kind = type(choice).__name__
+        title = str(getattr(choice, "title", "") or "")
+        if kind == "Separator":
+            inside = not group or group in title
+            if inside:
+                rows.append([run("  " + title, muted)])
+            continue
+        if not inside:
+            continue
+        marks = "\u25cf " if getattr(choice, "checked", False) else "\u25cb "
+        if index == pointed_at:
+            rows.append([run(" \u00bb ", pointer), run(marks, plain), run(title, highlighted)])
+        else:
+            rows.append([run("   ", plain), run(marks, plain), run(title, plain)])
+    return rows
+
+
 def text_prompt_runs(message: str) -> List[List[Run]]:
     table = prompt_style()
     qmark = table["qmark"]
@@ -363,6 +437,24 @@ def main() -> None:
 
     salary = captured_text_prompt(config._ask_min_salary, None)
     draw_shot(text_prompt_runs(salary), "Wizard  \u2014  minimum salary", out / "sweepy-05-wizard-salary.png")
+
+    picker_message, picker_choices = captured_checkbox(
+        config._ask_platforms, answers={"location": "New York, NY"}
+    )
+    draw_shot(
+        checkbox_runs(picker_message, picker_choices, group="built in"),
+        "Wizard  \u2014  board picker",
+        out / "sweepy-12-board-picker.png",
+    )
+
+    national_message, national_choices = captured_checkbox(
+        config._ask_platforms, answers={"location": "Sydney, Australia"}
+    )
+    draw_shot(
+        checkbox_runs(national_message, national_choices, group="national boards"),
+        "Wizard  \u2014  national boards for Australia",
+        out / "sweepy-13-national-boards.png",
+    )
 
     message, choices = captured_menu(lambda: config._review_answers({}, [], lambda: {}))
     buttons = [choice.title for choice in config._button_choices(choices)]

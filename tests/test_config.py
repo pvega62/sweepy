@@ -144,7 +144,7 @@ def _install_wizard_stubs(monkeypatch, texts, confirms, checkboxes, selects=None
 
 
 def test_wizard_writes_remote_only_and_parses_salary(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer, Editor", "NYC", "resume.pdf", "65,000", ""])
+    texts = iter(["Alice", "Writer, Editor", "NYC", "", "", "resume.pdf", "65,000", ""])
     confirms = iter([True, True, False, True, False, False, False])
     checkboxes = iter([["ats:greenhouse", "ats:ashby"], ["pdf", "csv"]])
     _install_wizard_stubs(monkeypatch, texts, confirms, checkboxes)
@@ -160,7 +160,7 @@ def test_wizard_writes_remote_only_and_parses_salary(monkeypatch, tmp_path):
 
 
 def test_wizard_saves_the_boards_picked_from_the_catalog(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer, Editor", "NYC", "resume.pdf", "", ""])
+    texts = iter(["Alice", "Writer, Editor", "NYC", "", "", "resume.pdf", "", ""])
     confirms = iter([True, True, False, True, False, False, False])
     checkboxes = iter(
         [["jobspy:indeed", "jobspy:glassdoor", "ats:lever"], ["pdf", "csv"]]
@@ -180,7 +180,7 @@ def test_wizard_saves_the_boards_picked_from_the_catalog(monkeypatch, tmp_path):
 
 
 def test_wizard_reparses_invalid_salary(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "abc", "65k", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "abc", "65k", ""])
     confirms = iter([False, True, False, True, False, False, False])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     _install_wizard_stubs(monkeypatch, texts, confirms, checkboxes)
@@ -193,7 +193,7 @@ def test_wizard_reparses_invalid_salary(monkeypatch, tmp_path):
 
 
 def test_wizard_enables_debug_logging(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", ""])
     confirms = iter([False, True, False, True, False, False, True])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     _install_wizard_stubs(monkeypatch, texts, confirms, checkboxes)
@@ -206,7 +206,7 @@ def test_wizard_enables_debug_logging(monkeypatch, tmp_path):
 
 
 def test_wizard_can_edit_an_answer_before_submitting(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", "", "Editor"])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", "", "Editor"])
     confirms = iter([False, True, False, True, False, False, False])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     selects = iter(
@@ -222,7 +222,7 @@ def test_wizard_can_edit_an_answer_before_submitting(monkeypatch, tmp_path):
 
 
 def test_wizard_validates_track_color(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", "", "Tech Writer", "badcolor", "navy", "track.pdf", "api", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", "", "Tech Writer", "badcolor", "navy", "track.pdf", "api", ""])
     confirms = iter([False, True, False, True, True, False, False])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     _install_wizard_stubs(monkeypatch, texts, confirms, checkboxes)
@@ -236,7 +236,7 @@ def test_wizard_validates_track_color(monkeypatch, tmp_path):
 
 
 def test_wizard_show_recent_logs_choice(monkeypatch, tmp_path, capsys):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", ""])
     confirms = iter([False, True, False, True, False, False, False])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     selects = iter(["Create a new profile", "Show recent logs", "Submit profile", "Exit"])
@@ -254,7 +254,7 @@ def test_wizard_show_recent_logs_choice(monkeypatch, tmp_path, capsys):
 
 
 def test_wizard_show_recent_logs_empty(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", ""])
     confirms = iter([False, True, False, True, False, False, False])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     selects = iter(["Create a new profile", "Show recent logs", "Submit profile", "Exit"])
@@ -269,7 +269,7 @@ def test_wizard_show_recent_logs_empty(monkeypatch, tmp_path):
 
 
 def test_wizard_converts_docx_resume_to_pdf(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.docx", "", "65,000", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.docx", "", "65,000", ""])
     confirms = iter([True, True, True, False, True, False, False, False])
     checkboxes = iter([["ats:greenhouse", "ats:ashby"], ["pdf", "csv"]])
     _install_wizard_stubs(monkeypatch, texts, confirms, checkboxes)
@@ -741,6 +741,113 @@ def test_answers_round_trip_preserves_untouched_sections():
     assert merged["report"]["destinations"] == ["D:/reports"]
 
 
+def test_area_answers_round_trip_a_zip_and_radius():
+    profile = {
+        "name": "Mercedes",
+        "search": {
+            "titles": ["Care Coordinator"],
+            "location": "New York, NY",
+            "zip": "10029",
+            "radius_miles": 20,
+        },
+    }
+
+    answers = cfg._answers_from_profile(profile)
+    merged = cfg._merge_answers(profile, answers)
+
+    assert answers["zip"] == "10029"
+    assert answers["radius"] == "20 mi"
+    assert merged["search"]["zip"] == "10029"
+    assert merged["search"]["radius_miles"] == 20
+
+
+def test_area_answers_keep_a_kilometre_radius_in_kilometres():
+    profile = {"name": "Martha", "search": {"location": "London, UK", "radius_km": 25}}
+
+    answers = cfg._answers_from_profile(profile)
+    merged = cfg._merge_answers(profile, answers)
+
+    assert answers["radius"] == "25 km"
+    assert merged["search"]["radius_km"] == 25
+    assert "radius_miles" not in merged["search"]
+
+
+def test_area_answers_clear_the_zip_and_radius_when_blank():
+    profile = {
+        "name": "Mercedes",
+        "search": {"location": "New York, NY", "zip": "10029", "radius_miles": 20},
+    }
+    answers = cfg._answers_from_profile(profile)
+    answers["zip"] = ""
+    answers["radius"] = ""
+
+    merged = cfg._merge_answers(profile, answers)
+
+    assert "zip" not in merged["search"]
+    assert "radius_miles" not in merged["search"]
+
+
+def test_area_answers_leave_a_saved_radius_when_they_omit_it():
+    profile = {"name": "Martha", "search": {"location": "London, UK", "radius_km": 25}}
+
+    merged = cfg._merge_answers(profile, {"name": "Martha"})
+
+    assert merged["search"]["radius_km"] == 25
+
+
+def test_ask_radius_measures_from_the_city_without_a_zip(monkeypatch):
+    texts = iter(["25", "40", "30"])
+    monkeypatch.setattr(cfg.questionary, "text", lambda *a, **k: _stub(next(texts)))
+
+    assert cfg._ask_radius("", {"location": "New York, NY"}) == "25 mi"
+    assert cfg._ask_radius("", {"location": "London, United Kingdom"}) == "40 km"
+    # A city nickname names no country token, but the gazetteer knows it.
+    assert cfg._ask_radius("", {"location": "NYC"}) == "30 mi"
+
+
+def test_ask_radius_reads_the_distance_in_the_country_unit(monkeypatch):
+    texts = iter(["25", "40"])
+    monkeypatch.setattr(cfg.questionary, "text", lambda *a, **k: _stub(next(texts)))
+
+    assert cfg._ask_radius("", {"zip": "10032", "location": "New York, NY"}) == "25 mi"
+    assert (
+        cfg._ask_radius("", {"zip": "N1 9GU", "location": "London, United Kingdom"})
+        == "40 km"
+    )
+
+
+def test_ask_radius_skips_the_prompt_without_an_area(monkeypatch):
+    monkeypatch.setattr(
+        cfg.questionary, "text", lambda *a, **k: pytest.fail("radius was prompted")
+    )
+
+    assert cfg._ask_radius("", {}) == ""
+    assert cfg._ask_radius("", {"location": ""}) == ""
+
+
+def test_ask_radius_returns_when_the_zip_answers_an_empty_code(monkeypatch):
+    texts = iter([""])
+    monkeypatch.setattr(cfg.questionary, "text", lambda *a, **k: _stub(next(texts)))
+
+    assert cfg._ask_radius("", {"zip": "10032", "location": "New York, NY"}) == ""
+
+
+def test_wizard_saves_the_zip_and_radius(monkeypatch, tmp_path):
+    texts = iter(
+        ["Alice", "Writer", "New York, NY", "10032", "25", "resume.pdf", "", ""]
+    )
+    confirms = iter([False, True, False, True, False, False, False])
+    checkboxes = iter([["ats:greenhouse"], ["pdf"]])
+    _install_wizard_stubs(monkeypatch, texts, confirms, checkboxes)
+    monkeypatch.chdir(tmp_path)
+
+    path = cfg.run_wizard()
+    data = load_config(path)
+
+    assert data["search"]["zip"] == "10032"
+    assert data["search"]["radius_miles"] == 25
+
+
 def test_profile_timezone_defaults_to_local_when_absent():
     answers = cfg._answers_from_profile({"name": "Alice"})
     merged = cfg._merge_answers({"name": "Alice"}, answers)
@@ -774,7 +881,7 @@ def test_merge_answers_drops_tracks_and_custom_when_cleared():
 
 
 def test_wizard_scaling_editor_sets_the_report_timezone(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", ""])
     confirms = iter([False, True, False, True, False, False, False, True])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     selects = iter(
@@ -799,7 +906,7 @@ def test_wizard_scaling_editor_sets_the_report_timezone(monkeypatch, tmp_path):
 
 
 def test_wizard_scaling_editor_rejects_an_unknown_timezone(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", "", "Mars/Olympus", "-05:00"])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", "", "Mars/Olympus", "-05:00"])
     confirms = iter([False, True, False, True, False, False, False, True])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     selects = iter(
@@ -824,7 +931,7 @@ def test_wizard_scaling_editor_rejects_an_unknown_timezone(monkeypatch, tmp_path
 
 
 def test_wizard_review_toggles_job_tracking(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", ""])
     confirms = iter([False, True, False, True, False, False, False])
     checkboxes = iter([["ats:greenhouse"], ["pdf", "csv"]])
     selects = iter(
@@ -840,7 +947,7 @@ def test_wizard_review_toggles_job_tracking(monkeypatch, tmp_path):
 
 
 def test_wizard_toggles_debug_and_saves_on_exit(monkeypatch, tmp_path):
-    texts = iter(["Alice", "Writer", "NYC", "resume.pdf", "", ""])
+    texts = iter(["Alice", "Writer", "NYC", "", "", "resume.pdf", "", ""])
     confirms = iter([False, True, False, True, False, False, False, True])
     checkboxes = iter([["ats:greenhouse"], ["pdf"]])
     selects = iter(
@@ -867,6 +974,8 @@ def test_wizard_scaling_editor_validates_and_saves(monkeypatch, tmp_path):
             "Alice",
             "Writer",
             "NYC",
+            "",
+            "",
             "resume.pdf",
             "",
             "",
@@ -948,6 +1057,8 @@ def test_wizard_aggregator_editor_adds_custom_aggregator(monkeypatch, tmp_path):
             "Alice",
             "Writer",
             "NYC",
+            "",
+            "",
             "resume.pdf",
             "",
             "",

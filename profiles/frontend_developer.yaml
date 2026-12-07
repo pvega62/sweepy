@@ -21,27 +21,42 @@ resume:
     - "Next.js"
   keywords_weight: 1.5
 
-platforms:
-  greenhouse: true
-  ashby: true
-  lever: true
-  workable: true
-  aggregators: false
-  custom: []
-
+# This profile opts into curated lists for its enabled employer readers. Add
+# specific board ids to narrow any reader to employers you care about.
 sources:
+  seed_lists:
+    enabled: true
+  enabled: [jobspy, ats]
   jobspy:
-    linkedin: true
-    indeed: true
-    glassdoor: true
-    zip_recruiter: true
+    sites: [linkedin, indeed, glassdoor, zip_recruiter]
+  greenhouse:
+    boards: []
   ashby:
     orgs: []
+  lever:
+    companies: []
   workable:
     slugs: []
+  smartrecruiters:
+    slugs: []
+  workday:
+    boards: []
+  personio:
+    enabled: false
+  recruitee:
+    enabled: false
+  rippling:
+    enabled: false
+  computrabajo:
+    enabled: false
+  locale_boards:
+    enabled: false
   builtinnyc:
     enabled: false
     categories: []
+
+# The resume path above is a placeholder. Until you point it at a real PDF, scoring
+# runs on resume.must_have_skills alone.
 
 # Optional 3.0 engines: run `sweepy --install-engines all`, then uncomment a block.
 #   openroles:

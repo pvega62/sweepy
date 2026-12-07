@@ -32,6 +32,8 @@ def _mock_engine(monkeypatch, jobs):
     monkeypatch.setattr(swee, "discover_sources", lambda *a, **k: ([], {}))
     monkeypatch.setattr(swee, "filter_valid_jobs", lambda *a, **k: (list(jobs), 0))
     monkeypatch.setattr(swee, "score_jobs", lambda *a, **k: (scored, ["python"]))
+    # No pipeline test may reach the network for posting text.
+    monkeypatch.setattr(swee, "backfill_descriptions", lambda *a, **k: 0)
     monkeypatch.setattr(swee, "enrich_jobs", lambda jobs, cfg: jobs)
     monkeypatch.setattr(swee, "build_report", lambda *a, **k: 1)
     monkeypatch.setattr(swee, "build_pdf", lambda *a, **k: 1)
@@ -133,15 +135,102 @@ def test_pipeline_include_roles_flag(tmp_path, monkeypatch):
     assert len(full_result["roles"]) == 2
 
 
+def test_pipeline_backfills_missing_bodies_then_scores_again(tmp_path, monkeypatch):
+    calls = []
+    scores = []
+
+    def fake_backfill(jobs, **kwargs):
+        calls.append(kwargs)
+        for job in jobs:
+            job["description"] = "A" * 300
+        return len(jobs)
+
+    def fake_score(jobs, *args, **kwargs):
+        scores.append(len(jobs))
+        return jobs, ["python"]
+
+    _mock_engine(monkeypatch, _jobs(2))
+    monkeypatch.setattr(swee, "backfill_descriptions", fake_backfill)
+    monkeypatch.setattr(swee, "score_jobs", fake_score)
+
+    swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert calls == [{"limit": 40, "progress": None}]
+    # One pass before the fetch, one after the text arrives.
+    assert scores == [2, 2]
+
+
+def test_pipeline_skips_backfill_when_disabled(tmp_path, monkeypatch):
+    calls = []
+    _mock_engine(monkeypatch, _jobs(2))
+    monkeypatch.setattr(
+        swee, "backfill_descriptions", lambda jobs, **kwargs: calls.append(jobs) or 0
+    )
+
+    swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)), backfill=False)
+
+    assert calls == []
+
+
+def test_pipeline_profile_can_disable_backfill(tmp_path, monkeypatch):
+    calls = []
+    _mock_engine(monkeypatch, _jobs(2))
+    monkeypatch.setattr(
+        swee, "backfill_descriptions", lambda jobs, **kwargs: calls.append(jobs) or 0
+    )
+    profile = _profile(str(tmp_path))
+    profile["search"]["backfill"] = False
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert calls == []
+
+
+def test_pipeline_honors_backfill_limit_from_the_profile(tmp_path, monkeypatch):
+    seen = {}
+    _mock_engine(monkeypatch, _jobs(2))
+    monkeypatch.setattr(
+        swee,
+        "backfill_descriptions",
+        lambda jobs, **kwargs: seen.update(kwargs) or 0,
+    )
+    profile = _profile(str(tmp_path))
+    profile["search"]["backfill_limit"] = 7
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert seen["limit"] == 7
+
+
+def test_pipeline_skips_backfill_when_every_body_is_present(tmp_path, monkeypatch):
+    calls = []
+    jobs = _jobs(2)
+    for job in jobs:
+        job["description"] = "A real posting body " * 10
+    _mock_engine(monkeypatch, jobs)
+    monkeypatch.setattr(
+        swee, "backfill_descriptions", lambda jobs, **kwargs: calls.append(jobs) or 0
+    )
+
+    swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert calls == []
+
+
 def test_pipeline_empty_jobs_returns_well_shaped_dict(tmp_path, monkeypatch):
     monkeypatch.setattr(swee, "discover_jobs", lambda *a, **k: ([], {"Greenhouse": 0}))
     monkeypatch.setattr(swee, "discover_sources", lambda *a, **k: ([], {}))
-    result = swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+    profile = _profile(str(tmp_path))
+    profile["export"]["format"] = "pdf,csv,json"
+    result = swee.run_sweep_pipeline(profile_dict=profile)
     assert result["status"] == "completed"
     assert result["discovered_count"] == 0
     assert result["roles"] == []
     assert result["top_roles"] == []
-    assert result["reports"] == {}
+    # Every requested format exists for an empty sweep too, so a missing file
+    # never reads as a failed export.
+    assert set(result["reports"]) == {"pdf", "csv", "json"}
+    assert all(os.path.exists(path) for path in result["reports"].values())
 
 
 def test_pipeline_no_valid_jobs(tmp_path, monkeypatch):
@@ -182,6 +271,70 @@ def test_pipeline_merges_optional_engine_results(tmp_path, monkeypatch):
     assert seen["names"] == ["jobdrop"]
     assert result["skipped_sources"] == [{"name": "jobdrop", "reason": "timeout"}]
     assert result["discovered_count"] >= 3
+
+
+def _recorder(monkeypatch, marks, attr, label, delay, result):
+    """Replace one discovery call with a timed sleep that returns ``result``."""
+
+    def run(*args, **kwargs):
+        marks[f"{label}_start"] = time.monotonic()
+        time.sleep(delay)
+        marks[f"{label}_end"] = time.monotonic()
+        return result
+
+    monkeypatch.setattr(swee, attr, run)
+
+
+def _timed_phases(monkeypatch, marks):
+    _mock_engine(monkeypatch, _jobs(1))
+    # The native thread reads two sources in order, so it takes twice as long as
+    # the engine thread. That is the usual shape: JobSpy then every ATS board.
+    _recorder(monkeypatch, marks, "discover_jobs", "jobs", 0.15, (list(_jobs(1)), {"Greenhouse": 1}))
+    _recorder(monkeypatch, marks, "discover_sources", "sources", 0.15, ([], {}))
+    _recorder(monkeypatch, marks, "discover_engines", "engines", 0.05, ([], {"Wellfound": 0}))
+
+
+def test_the_optional_engines_run_beside_the_native_ones(tmp_path, monkeypatch):
+    """The engine thread starts before the native thread finishes.
+
+    The assertion is ordering, not wall clock, so a slow machine cannot make it
+    fail. Overlap is what the setting promises: one engine's requests go out
+    while the native boards are still answering.
+    """
+    marks = {}
+    _timed_phases(monkeypatch, marks)
+    profile = _profile(str(tmp_path))
+    profile["sources"] = {"enabled": ["hirehunt"]}
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert marks["engines_start"] < marks["jobs_end"]
+    assert marks["engines_start"] < marks["sources_end"]
+    assert marks["engines_end"] < marks["sources_end"]
+
+
+def test_the_overlap_can_be_switched_off(tmp_path, monkeypatch):
+    """`orchestrator.parallel_engines: false` runs the engines after the natives."""
+    marks = {}
+    _timed_phases(monkeypatch, marks)
+    profile = _profile(str(tmp_path))
+    profile["sources"] = {"enabled": ["hirehunt"]}
+    profile["orchestrator"] = {"parallel_engines": False}
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert marks["engines_start"] >= marks["sources_end"]
+
+
+def test_a_sweep_with_no_optional_engine_is_unchanged(tmp_path, monkeypatch):
+    """No extra engine, no second thread: the native phase runs by itself."""
+    marks = {}
+    _timed_phases(monkeypatch, marks)
+    profile = _profile(str(tmp_path))
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert "engines_start" not in marks
 
 
 @pytest.mark.parametrize(("deduplicate", "expected_count"), [(True, 1), (False, 2)])
@@ -277,6 +430,34 @@ def test_pipeline_respects_disabled_history(tmp_path, monkeypatch):
 
     assert result["new_count"] == 2
     assert result["previously_seen_count"] == 0
+
+
+def test_pipeline_runs_tombstones_with_history_disabled(tmp_path, monkeypatch):
+    """A dead link stays suppressed even when the profile turns history off."""
+    jobs = _jobs(1)
+    _mock_engine(monkeypatch, jobs)
+    profile = _profile(str(tmp_path))
+    profile["history"] = {"enabled": False}
+    validations = []
+
+    def validate(old, progress=None, removed=None):
+        validations.append(len(old))
+        if removed is not None and len(validations) == 1:
+            removed.append({"url": jobs[0]["url"], "reason": "HTTP 404"})
+            return [], 1
+        return list(old), 0
+
+    monkeypatch.setattr(swee, "filter_valid_jobs", validate)
+
+    first = swee.run_sweep_pipeline(profile_dict=profile)
+    second = swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert first["expired_count"] == 1
+    assert second["new_count"] == 0
+    assert second["previously_seen_count"] == 0
+    assert second["active_count"] == 0
+    # The tombstone filters the posting before validation, so no second request.
+    assert validations == [1]
 
 
 def test_pipeline_uses_profile_file_stem_for_history_scope(tmp_path, monkeypatch):
@@ -904,3 +1085,176 @@ def test_headless_setup_writes_the_portfolio(tmp_path, monkeypatch):
     assert exc.value.code == 0
     saved = yaml.safe_load(profile.read_text(encoding="utf-8"))
     assert saved["portfolio"]["sources"] == [{"path": str(portfolio)}]
+
+
+def test_pipeline_overlaps_native_discovery_with_extra_engines(tmp_path, monkeypatch):
+    import threading
+
+    barrier = threading.Barrier(2, timeout=2.0)
+
+    def fake_jobs(*args, **kwargs):
+        barrier.wait()
+        kwargs["skipped"].append({"name": "jobspy:indeed", "reason": "blocked", "count": 2})
+        rows = _jobs(1)
+        rows[0]["location"] = "NYC"
+        return rows, {"LinkedIn": 1}
+
+    def fake_sources(*args, **kwargs):
+        return [], {}
+
+    def fake_engines(*args, **kwargs):
+        barrier.wait()
+        kwargs["skipped"].append({"name": "jobdrop", "reason": "timeout"})
+        return [
+            {
+                "title": "Technical Writer",
+                "company": "Acme",
+                "location": "NYC",
+                "match_score": 80,
+                "url": "https://example.com/extra",
+                "platform": "Wellfound",
+            }
+        ], {"Wellfound": 1}
+
+    monkeypatch.setattr(swee, "discover_jobs", fake_jobs)
+    monkeypatch.setattr(swee, "discover_sources", fake_sources)
+    monkeypatch.setattr(swee, "discover_engines", fake_engines)
+    monkeypatch.setattr(swee, "filter_valid_jobs", lambda jobs, **_: (jobs, 0))
+    monkeypatch.setattr(swee, "backfill_descriptions", lambda jobs, **_: 0)
+    monkeypatch.setattr(swee, "score_jobs", lambda jobs, *a, **k: (jobs, ["writing"]))
+    monkeypatch.setattr(swee, "build_report", lambda *a, **k: True)
+    monkeypatch.setattr(swee, "export_to_csv", lambda *a, **k: None)
+
+    profile = _profile(str(tmp_path))
+    profile["sources"] = {"enabled": ["jobspy", "jobdrop"], "jobspy": {"sites": ["linkedin"]}}
+    result = swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert result["status"] == "completed"
+    assert result["discovered_count"] == 2
+    assert result["skipped_sources"] == [
+        {"name": "jobspy:indeed", "reason": "blocked", "count": 2},
+        {"name": "jobdrop", "reason": "timeout"},
+    ]
+
+
+# --- Closing block -----------------------------------------------------------
+# Every sweep ends with what needs attention and where the detail lives. The
+# helper runs inside the pipeline, so the assertions read the caplog text.
+
+
+def _detach_sweepy_file_handlers():
+    import logging
+
+    root = logging.getLogger("sweepy")
+    for handler in list(root.handlers):
+        if isinstance(handler, logging.FileHandler):
+            root.removeHandler(handler)
+            handler.close()
+
+
+def test_footer_names_the_log_file(tmp_path, monkeypatch, caplog):
+    _mock_engine(monkeypatch, _jobs(1))
+    caplog.set_level("INFO", logger="sweepy")
+    log_file = swee.enable_debug_logging(str(tmp_path / "logs"))
+    try:
+        result = swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+    finally:
+        _detach_sweepy_file_handlers()
+
+    assert "Log: " in caplog.text
+    assert os.path.basename(log_file) in caplog.text
+    assert result["log_hint"].startswith("Log: ")
+
+
+def test_footer_asks_for_debug_when_no_log_exists(tmp_path, monkeypatch, caplog):
+    _mock_engine(monkeypatch, _jobs(1))
+    caplog.set_level("INFO", logger="sweepy")
+    _detach_sweepy_file_handlers()
+
+    result = swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert "Run again with --debug" in caplog.text
+    assert result["log_hint"].startswith("No sweep log was written")
+
+
+def test_clean_sweep_footer_has_no_worries(tmp_path, monkeypatch, caplog):
+    _mock_engine(monkeypatch, _jobs(1))
+    caplog.set_level("INFO", logger="sweepy")
+    monkeypatch.setattr(swee, "log_hint_for_user", lambda: "Log: none")
+
+    result = swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert "Things to know:" not in caplog.text
+    assert "Nothing needs your attention." in caplog.text
+    assert result["notes"] == []
+
+
+def test_footer_explains_a_sweep_that_matched_nothing(tmp_path, monkeypatch, caplog):
+    _mock_engine(monkeypatch, [])
+    caplog.set_level("INFO", logger="sweepy")
+    monkeypatch.setattr(swee, "log_hint_for_user", lambda: "Log: none")
+
+    result = swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert "No postings matched" in caplog.text
+    assert any("No postings matched" in note for note in result["notes"])
+
+
+def test_footer_names_the_dead_links(tmp_path, monkeypatch, caplog):
+    jobs = _jobs(2)
+
+    def validate(old, progress=None, removed=None):
+        if removed is not None:
+            removed.append({"url": "https://example.com/job/8812", "reason": "HTTP 404"})
+        return [], 1
+
+    _mock_engine(monkeypatch, jobs)
+    monkeypatch.setattr(swee, "filter_valid_jobs", validate)
+    caplog.set_level("INFO", logger="sweepy")
+    monkeypatch.setattr(swee, "log_hint_for_user", lambda: "Log: none")
+
+    result = swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert "had dead links" in caplog.text
+    assert "https://example.com/job/8812" in caplog.text
+    assert result["expired_count"] == 1
+    assert len(result["removed"]) == 1
+
+
+def test_footer_lists_coverage_gaps(tmp_path, monkeypatch, caplog):
+    _mock_engine(monkeypatch, _jobs(1))
+
+    def fake_jobs(*args, **kwargs):
+        kwargs["skipped"].append({"name": "ashby:acme", "reason": "circuit_open"})
+        return _jobs(1), {"Greenhouse": 1}
+
+    monkeypatch.setattr(swee, "discover_jobs", fake_jobs)
+    caplog.set_level("INFO", logger="sweepy")
+    monkeypatch.setattr(swee, "log_hint_for_user", lambda: "Log: none")
+
+    result = swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert any("source(s) returned nothing" in note for note in result["notes"])
+    assert "ashby:acme" in caplog.text
+
+
+def test_coverage_gaps_translate_machine_reasons():
+    assert swee._describe_skip({"reason": "circuit_open"}).startswith("circuit open")
+    assert swee._describe_skip({"reason": "timeout"}) == "timed out"
+    assert swee._describe_skip({"reason": "unknown source"}) == "not a known engine"
+    assert swee._describe_skip({"reason": "HTTP 500"}) == "HTTP 500"
+    assert swee._describe_skip({}) == "failed"
+
+
+def test_footer_leaves_the_area_filter_out_of_source_gaps(monkeypatch):
+    result = {
+        "skipped_sources": [
+            {"name": "area", "reason": "3 postings outside NYC", "kind": "area"},
+        ],
+        "active_count": 2,
+    }
+    monkeypatch.setattr(swee, "log_hint_for_user", lambda: "Log: none")
+
+    notes = swee._print_sweep_footer(result, lambda *_: None)
+
+    assert notes == []

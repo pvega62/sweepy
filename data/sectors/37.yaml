@@ -1,0 +1,99 @@
+# 37 — Building and Grounds Cleaning and Maintenance
+sector: "37"
+name: Building and Grounds Cleaning and Maintenance
+soc_group: "37-0000"
+coverage: medium
+
+titles:
+  - janitor
+  - custodian
+  - housekeeper
+  - groundskeeper
+  - landscaper
+  - cleaning supervisor
+  - porter
+  - window cleaner
+
+aliases:
+  "janitor":
+    - custodian
+    - building custodian
+    - cleaner
+    - sanitation worker
+    - janitorial worker
+    - building attendant
+  "custodian":
+    - school custodian
+    - head custodian
+    - building custodian
+    - facilities custodian
+  "housekeeper":
+    - room attendant
+    - housekeeping aide
+    - environmental services aide
+    - laundry aide
+    - housekeeping supervisor
+  "groundskeeper":
+    - grounds maintenance worker
+    - grounds keeper
+    - lawn care technician
+    - landscape technician
+  "landscaper":
+    - landscape laborer
+    - landscape gardener
+    - lawn maintenance worker
+    - gardener
+  "cleaning supervisor":
+    - janitorial supervisor
+    - housekeeping supervisor
+    - custodial supervisor
+    - cleaning lead
+  "porter":
+    - building porter
+    - maintenance porter
+    - lobby attendant
+    - day porter
+  "window cleaner":
+    - window washer
+    - glass cleaner
+
+# Local titles. Britain says "caretaker" where the American market says
+# "janitor", and "groundsman" where it says "groundskeeper".
+locales:
+  en-GB:
+    search:
+      "janitor": [caretaker, cleaner]
+      "custodian": [caretaker]
+      "housekeeper": [domestic assistant, room attendant]
+      "groundskeeper": [groundsman, greenkeeper]
+      "landscaper": [landscape gardener, gardener]
+      "cleaning supervisor": [cleaning team leader]
+    match:
+      "porter": [hospital porter]
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - sales associate
+  - maintenance technician
+  - warehouse associate
+
+credentials:
+  common:
+    - driver's license
+    - OSHA 10
+    - bilingual Spanish
+    - background check
+
+shifts:
+  - 1st shift
+  - 2nd shift
+  - 3rd shift
+  - overnight
+  - weekend
+
+notes: >
+  Property-management and facilities companies publish through Workable and
+  SmartRecruiters. School and municipal custodial work sits in NEOGOV. The
+  exclude on "maintenance technician" keeps sector 49's roles out of a
+  cleaning search.

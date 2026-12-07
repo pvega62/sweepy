@@ -7,3 +7,37 @@ gitlab
 cloudflare
 robinhood
 prove
+
+# Australia: both boards answered with Australian postings on 2026-12-01 (7 and 2).
+cultureamp     # 7 of 25 postings in Australia, AU
+buildkite      # 2 of 11 postings in Australia, AU
+
+# Europe & global multinationals (verified live 2026-12-02)
+monzo          # 61 postings, UK, GB
+deliveroo      # 197 postings, UK/FR/IE, ALL
+adyen          # 242 postings, NL/BR/CN, ALL
+gocardless     # 21 postings, UK/PT/LV, ALL
+wise           # 19 postings, global, ALL
+datacamp       # 44 postings, BE/PT/GB/US, ALL
+hootsuite      # 17 postings, CA/MX/RO, ALL
+
+# Legal, education, and healthcare employers (verified live 2026-12-02).
+# Each line names its posting count and the country the board hires in. These
+# employers almost never hire outside their home market, so a London sweep skips
+# the American ones instead of spending a request on them.
+relativity         # 399 postings, legal technology, US
+oscar              # 184 postings, health insurance, US
+achievementfirst   # 113 postings, charter school network, US
+ixllearning        # 108 postings, edtech, US
+zetacharterschools #  71 postings, charter school network, US
+zocdoc             #  61 postings, healthcare marketplace, US
+coursera           #  33 postings, edtech, ALL
+strivehealth       #  29 postings, kidney care, US
+omadahealth        #  27 postings, digital health, remote-heavy, US
+generalassembly    #  24 postings, edtech, ALL
+swordhealth        #  18 postings, digital physical therapy, remote-heavy, ALL
+doximity           #  11 postings, healthcare network, US
+rocketlawyer       #  10 postings, legal services, ALL
+springboard        #   8 postings, edtech, ALL
+newsela            #   6 postings, edtech, US
+khanacademy        #   4 postings, edtech, US

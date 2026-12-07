@@ -1,0 +1,110 @@
+# 25 — Educational Instruction and Library
+sector: "25"
+name: Educational Instruction and Library
+soc_group: "25-0000"
+coverage: medium
+
+titles:
+  - teacher
+  - elementary school teacher
+  - high school teacher
+  - special education teacher
+  - substitute teacher
+  - teaching assistant
+  - librarian
+  - school principal
+  - preschool teacher
+
+aliases:
+  "teacher":
+    - classroom teacher
+    - lead teacher
+    - educator
+    - instructor
+    - certified teacher
+    - general education teacher
+  "elementary school teacher":
+    - elementary teacher
+    - primary school teacher
+    - k-5 teacher
+    - grade school teacher
+  "high school teacher":
+    - secondary school teacher
+    - high school instructor
+    - subject teacher
+  "special education teacher":
+    - special ed teacher
+    - sped teacher
+    - resource teacher
+    - inclusion teacher
+  "substitute teacher":
+    - substitute
+    - guest teacher
+    - per diem teacher
+  "teaching assistant":
+    - teacher aide
+    - classroom aide
+    - paraprofessional
+    - instructional assistant
+    - educational assistant
+  "librarian":
+    - school librarian
+    - media specialist
+    - library media specialist
+    - reference librarian
+    - library assistant
+  "school principal":
+    - principal
+    - assistant principal
+    - vice principal
+    - head of school
+  "preschool teacher":
+    - pre-k teacher
+    - early childhood teacher
+    - daycare teacher
+    - infant teacher
+
+# Local titles. A British school advertises a "primary school teacher", a
+# "supply teacher", and a "headteacher"; a Canadian school advertises an
+# "educational assistant".
+locales:
+  en-GB:
+    search:
+      "teacher": [class teacher]
+      "elementary school teacher": [primary school teacher]
+      "high school teacher": [secondary school teacher, sixth form teacher]
+      "special education teacher": [sen teacher, send teacher]
+      "substitute teacher": [supply teacher]
+      "school principal": [headteacher, head of school]
+      "preschool teacher": [nursery nurse, early years practitioner]
+    match:
+      "teaching assistant": [learning support assistant, classroom assistant]
+      "librarian": [library assistant]
+  en-CA:
+    search:
+      "teaching assistant": [educational assistant]
+      "preschool teacher": [early childhood educator]
+
+exclude_titles:
+  - corporate trainer
+  - sales trainer
+  - software engineer
+  - registered nurse
+
+credentials:
+  common:
+    - teaching certification
+    - state license
+    - TESOL
+    - bilingual Spanish
+    - fingerprint clearance
+
+shifts:
+  - school year
+  - part-time
+  - summer
+
+notes: >
+  Public school districts hire through NEOGOV and Frontline, neither of which
+  Sweepy reads. Private and charter networks publish through Workable and
+  Greenhouse, so the readable half of this group is private and charter.

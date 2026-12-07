@@ -1,0 +1,62 @@
+# OpenRoles boards, each verified live with openroles.detect() and a board fetch.
+# Format: {ats}:{token}   # {postings} postings, {sector}, {label}, {country}
+# token is the board's name on that ATS: acme for Greenhouse, Lever and Ashby;
+# tenant.wdN/Site for Workday. Regenerate with tools/probe_openroles_seeds.py;
+# never guess a line.
+lever:stanford               # 7 postings, education, Stanford
+greenhouse:stripe            # 300+ postings, fintech, Stripe, US
+greenhouse:brex              # 276 postings, fintech, Brex, US
+greenhouse:coinbase          # 260 postings, fintech, Coinbase, US
+greenhouse:affirm            # 216 postings, fintech, Affirm, US
+ashby:ramp                   # 181 postings, fintech, Ramp, US
+greenhouse:robinhood         # 178 postings, fintech, Robinhood, US
+ashby:plaid                  # 142 postings, fintech, Plaid, US
+greenhouse:chime             # 78 postings, fintech, Chime, US
+greenhouse:mercury           # 67 postings, fintech, Mercury, US
+greenhouse:sofi              # 59 postings, fintech, Sofi, US
+greenhouse:betterment        # 21 postings, fintech, Betterment, US
+greenhouse:onemedical        # 300+ postings, health, Onemedical, US
+greenhouse:oscar             # 184 postings, health, Oscar, US
+ashby:headway                # 84 postings, health, Headway, US
+greenhouse:zocdoc            # 62 postings, health, Zocdoc, US
+lever:includedhealth         # 40 postings, health, Included Health, US
+ashby:virtahealth            # 22 postings, health, Virta Health, US
+greenhouse:hazel             # 19 postings, health, Hazel Health, US
+greenhouse:swordhealth       # 18 postings, health, Sword Health, US
+greenhouse:paulweiss         # 3 postings, legal, Paul, Weiss
+greenhouse:flexport          # 216 postings, logistics, Flexport, US
+greenhouse:shipmonk          # 61 postings, logistics, Shipmonk, US
+lever:loadsmart              # 13 postings, logistics, Loadsmart, US
+greenhouse:project44         # 12 postings, logistics, Project44, US
+greenhouse:fourkites         # 9 postings, logistics, Fourkites, US
+greenhouse:narvar            # 6 postings, logistics, Narvar, US
+greenhouse:flexe             # 1 postings, logistics, Flexe, US
+greenhouse:reddit            # 148 postings, media, Reddit, US
+greenhouse:axios             # 27 postings, media, Axios, US
+greenhouse:voxmedia          # 21 postings, media, Vox Media, US
+ashby:substack               # 20 postings, media, Substack, US
+greenhouse:buzzfeed          # 6 postings, media, Buzzfeed, US
+greenhouse:medium            # 2 postings, media, Medium, US
+lever:gopuff                 # 300+ postings, retail, Gopuff, US
+greenhouse:instacart         # 92 postings, retail, Instacart, US
+greenhouse:everlane          # 30 postings, retail, Everlane, US
+ashby:poshmark               # 24 postings, retail, Poshmark, US
+greenhouse:glossier          # 15 postings, retail, Glossier, US
+greenhouse:stitchfix         # 14 postings, retail, Stitch Fix, US
+ashby:brooklinen             # 7 postings, retail, Brooklinen, US
+greenhouse:cloudflare        # 300+ postings, tech, Cloudflare, US
+greenhouse:datadog           # 300+ postings, tech, Datadog, US
+greenhouse:mongodb           # 300+ postings, tech, Mongodb, US
+greenhouse:gitlab            # 242 postings, tech, Gitlab, US
+ashby:notion                 # 179 postings, tech, Notion, US
+greenhouse:figma             # 136 postings, tech, Figma, US
+greenhouse:twilio            # 114 postings, tech, Twilio, US
+greenhouse:asana             # 102 postings, tech, Asana, US
+greenhouse:vercel            # 84 postings, tech, Vercel, US
+greenhouse:dropbox           # 59 postings, tech, Dropbox, US
+greenhouse:duolingo          # 55 postings, tech, Duolingo, US
+ashby:amplitude              # 48 postings, tech, Amplitude, US
+ashby:sentry                 # 40 postings, tech, Sentry, US
+ashby:linear                 # 31 postings, tech, Linear, US
+greenhouse:discord           # 30 postings, tech, Discord, US
+greenhouse:airtable          # 8 postings, tech, Airtable, US

@@ -1,0 +1,7 @@
+# Auto-harvested personio slugs (separate from curated seeds).
+# Lines starting with '#' are ignored, and so is anything after a '#'.
+# Harvested from posting links. Each line ends with the country the board hires in. An untagged line is skipped when a profile names a
+# country, because an unknown board costs a request the area filter drops.
+westwing  # harvested, DE
+1komma5grad  # harvested, DE
+thermondo  # harvested, DE

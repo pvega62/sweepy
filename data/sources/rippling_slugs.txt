@@ -1,0 +1,11 @@
+# Rippling boards (one per line). Lines starting with '#' are ignored, and so is
+# anything after a '#' on a line.
+# Fetch endpoint: https://api.rippling.com/platform/api/ats/v1/board/{slug}/jobs
+# To extend, copy the slug from the company's Rippling careers URL
+# (https://ats.rippling.com/{slug}/jobs).
+#
+# The board answers with a title, a department, a location, and the posting URL,
+# and no body. The backfill pass fetches the text for the roles that rank.
+# End every line with the board's country; Sweepy reads only the boards that
+# match the profile's country, so a London sweep never asks an American board.
+rippling       # 734 postings, US-wide, US

@@ -1,0 +1,53 @@
+# Workday boards, each verified live against the keyless CXS endpoint.
+# Format: {tenant}.{host}/{site}   # {postings} postings, {sector}, {label}, {country}
+# The country is a two-letter code, or ALL for a board that carries postings in
+# several countries. A board marked ALL answers a London and a Berlin search
+# too, and the sweep's area filter keeps the local rows.
+# Regenerate with tools/probe_workday_seeds.py; never guess a line.
+# Sweepy reads up to 20 postings a page, so a board costs one request per page.
+pultegroup.wd1/PGI   # 119 postings, construction, PulteGroup
+osu.wd1/osucareers   # 1065 postings, education, Ohio State
+uchicago.wd5/External   # 402 postings, education, University of Chicago
+yale.wd1/External_Career_Site   # 327 postings, education, Yale
+conocophillips.wd1/External   # 19 postings, energy, ConocoPhillips
+pnc.wd5/External   # 1686 postings, finance, PNC
+truist.wd1/Careers   # 1215 postings, finance, Truist
+bmo.wd3/External   # 935 postings, finance, BMO, CA
+cibc.wd3/search   # 602 postings, finance, CIBC, CA
+mastercard.wd1/CorporateCareers   # 464 postings, finance, Mastercard, ALL
+raymondjames.wd1/RaymondJamesCareers   # 289 postings, finance, Raymond James
+baincapital.wd1/External_Public   # 33 postings, finance, Bain Capital, ALL
+blackstone.wd1/Blackstone_Campus_Careers   # 17 postings, finance, Blackstone, ALL
+papajohns.wd1/papajohnscareers   # 1611 postings, food, Papa Johns
+chipotle.wd5/chipotlecareers   # 200 postings, food, Chipotle
+sysco.wd5/syscocareers   # 2000 postings, grocery, Sysco
+cvshealth.wd1/CVS_Health_Careers   # 17805 postings, healthcare, CVS Health
+labcorp.wd1/External   # 1634 postings, healthcare, Labcorp
+cigna.wd5/cignacareers   # 517 postings, healthcare, Cigna
+nyp.wd1/nypcareers   # 250 postings, healthcare, NewYork-Presbyterian
+travelers.wd5/External   # 381 postings, insurance, Travelers
+allstate.wd5/allstate_Careers   # 374 postings, insurance, Allstate
+aviva.wd1/External   # 128 postings, insurance, Aviva Canada, CA
+skadden.wd5/skadden_Careers   # 85 postings, legal, Skadden
+maersk.wd3/maersk_Careers   # 1196 postings, logistics, Maersk, ALL
+ryder.wd5/rydercareers   # 420 postings, logistics, Ryder
+saia.wd1/saiacareers   # 195 postings, logistics, Saia
+leidos.wd5/External   # 2000 postings, manufacturing, Leidos
+asml.wd3/ASMLEXT1   # 874 postings, manufacturing, ASML, ALL
+boeing.wd1/External_Careers   # 769 postings, manufacturing, Boeing
+ppg.wd5/ppg_Careers   # 656 postings, manufacturing, PPG, ALL
+sonyglobal.wd1/SonyGlobalCareers   # 134 postings, manufacturing, Sony, ALL
+utaustin.wd1/UTstaff   # 629 postings, public, University of Texas at Austin
+clemson.wd12/clemson_Careers   # 71 postings, public, Clemson University
+ucf.wd1/Careers   # 55 postings, public, University of Central Florida
+target.wd5/targetcareers   # 2000 postings, retail, Target
+carmax.wd1/External   # 1197 postings, retail, CarMax
+burlington.wd5/burlingtoncareers   # 339 postings, retail, Burlington Stores
+acehardware.wd1/External   # 132 postings, retail, Ace Hardware
+roberthalf.wd1/roberthalfcareers   # 26 postings, staffing, Robert Half
+nvidia.wd5/NVIDIAExternalCareerSite   # 2000 postings, tech, NVIDIA
+salesforce.wd12/External_Career_Site   # 1522 postings, tech, Salesforce, ALL
+cisco.wd5/cisco_Careers   # 1406 postings, tech, Cisco, ALL
+intel.wd1/External   # 931 postings, tech, Intel, ALL
+crowdstrike.wd5/crowdstrikecareers   # 419 postings, tech, CrowdStrike
+tmobile.wd1/External   # 2000 postings, telecom, T-Mobile

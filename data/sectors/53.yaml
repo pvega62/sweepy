@@ -1,0 +1,167 @@
+# 53 — Transportation and Material Moving
+# The sector that made this catalogue necessary: "warehouse manager" returns one
+# title on a plain substring match, and a warehouse manager accepts seven.
+sector: "53"
+name: Transportation and Material Moving
+soc_group: "53-0000"
+coverage: high
+
+# Searched. One request per title per location, so this stays tight.
+titles:
+  - warehouse manager
+  - warehouse supervisor
+  - logistics manager
+  - distribution center manager
+  - inventory control manager
+  - transportation manager
+  - fleet manager
+
+# Recognized. Never becomes a request, so it can be as wide as the job market is.
+#
+# Bare "operations manager" stays out on purpose. A live New York sweep matched
+# two of them through this map, one at a restaurant group. A hospital, a
+# restaurant, and a warehouse all hire an operations manager, so the title
+# belongs to sector 11. The qualified forms below keep the warehouse sense.
+aliases:
+  "warehouse manager":
+    - warehouse supervisor
+    - warehouse lead
+    - warehouse operations manager
+    - distribution center manager
+    - distribution supervisor
+    - fulfillment manager
+    - fulfillment supervisor
+    - receiving manager
+    - shipping manager
+    - materials manager
+    - logistics manager
+  "warehouse supervisor":
+    - warehouse lead
+    - shift supervisor
+    - receiving supervisor
+    - shipping supervisor
+    - warehouse team lead
+    - inventory supervisor
+  "logistics manager":
+    - logistics supervisor
+    - supply chain manager
+    - supply chain supervisor
+    - transportation manager
+    - traffic manager
+    - freight manager
+  "distribution center manager":
+    - distribution manager
+    - dc manager
+    - fulfillment center manager
+    - distribution operations manager
+  "inventory control manager":
+    - inventory manager
+    - inventory control supervisor
+    - inventory analyst
+    - materials manager
+  "transportation manager":
+    - transportation supervisor
+    - fleet manager
+    - fleet supervisor
+    - dispatch manager
+    - driver manager
+  "fleet manager":
+    - fleet supervisor
+    - fleet maintenance manager
+    - transportation supervisor
+
+# Local titles. A London warehouse advertises a "warehouse operative" and a
+# "transport manager", not a "warehouse associate" and a "transportation
+# manager". Search terms become requests, capped by `search.max_locale_queries`;
+# match terms only widen recognition.
+locales:
+  en-GB:
+    search:
+      "warehouse manager": [warehouse operations manager, distribution centre manager]
+      "warehouse supervisor": [warehouse team leader, shift manager]
+      "logistics manager": [distribution manager]
+      "distribution center manager": [distribution centre manager, dc manager]
+      "inventory control manager": [stock control manager, inventory controller]
+      "transportation manager": [transport manager, transport operations manager]
+      "fleet manager": [fleet operations manager]
+    match:
+      "warehouse supervisor": [warehouse operative, goods in operative, flt driver, forklift truck driver]
+      "transportation manager": [hgv driver, lgv driver, class 1 driver, class 2 driver]
+  en-CA:
+    search:
+      "warehouse supervisor": [shipper receiver, warehouse lead]
+      "logistics manager": [distribution manager]
+    match:
+      "warehouse supervisor": [shipper/receiver, material handler]
+  es:
+    search:
+      "warehouse manager": [jefe de almacén, gerente de almacén]
+      "logistics manager": [gerente de logística]
+    match:
+      "warehouse supervisor": [supervisor de almacén]
+  de:
+    search:
+      "warehouse manager": [Lagerleiter]
+      "logistics manager": [Logistikleiter]
+    match:
+      "warehouse supervisor": [Schichtleiter Lager]
+  fr:
+    search:
+      "warehouse manager": [responsable d'entrepôt]
+      "logistics manager": [responsable logistique]
+    match:
+      "warehouse supervisor": [chef d'équipe logistique]
+  pt:
+    search:
+      "warehouse manager": [gerente de armazém]
+      "logistics manager": [gerente de logística]
+    match:
+      "warehouse supervisor": [supervisor de logística]
+  sv:
+    search:
+      "warehouse manager": [lagerchef]
+      "logistics manager": [logistikchef]
+    match:
+      "warehouse supervisor": [arbetsledare lager]
+  nl:
+    search:
+      "warehouse manager": [magazijnmanager]
+      "logistics manager": [logistiek manager]
+    match:
+      "warehouse supervisor": [teamleider magazijn]
+
+# "Manager" plus a widened alias list pulls in every other kind of manager.
+exclude_titles:
+  - product manager
+  - project manager
+  - program manager
+  - account manager
+  - property manager
+  - case manager
+  - sales manager
+  - marketing manager
+  - office manager
+  - nurse manager
+
+credentials:
+  common:
+    - forklift certification
+    - OSHA 30
+    - CDL-A
+    - CDL-B
+    - hazmat endorsement
+    - WMS
+
+shifts:
+  - 1st shift
+  - 2nd shift
+  - 3rd shift
+  - overnight
+  - weekend
+  - rotating shift
+
+notes: >
+  Carriers, third-party logistics firms, and distributors publish through
+  SmartRecruiters and Workable. Union dock and driver work mostly does not
+  publish machine-readable listings, so expect warehouse supervision to read
+  better than pure driving roles.

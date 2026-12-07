@@ -1,0 +1,112 @@
+# 13 — Business and Financial Operations
+# Finance, accounting, HR, and procurement: the back office of every industry.
+sector: "13"
+name: Business and Financial Operations
+soc_group: "13-0000"
+coverage: high
+
+titles:
+  - accountant
+  - financial analyst
+  - bookkeeper
+  - accounts payable specialist
+  - accounts receivable specialist
+  - human resources generalist
+  - recruiter
+  - compliance analyst
+  - procurement specialist
+
+aliases:
+  "accountant":
+    - staff accountant
+    - senior accountant
+    - general ledger accountant
+    - tax accountant
+    - cost accountant
+    - accounting associate
+  "financial analyst":
+    - senior financial analyst
+    - fp&a analyst
+    - financial planning analyst
+    - budget analyst
+    - investment analyst
+  "bookkeeper":
+    - bookkeeping associate
+    - accounting clerk
+    - bookkeeping specialist
+  "accounts payable specialist":
+    - accounts payable clerk
+    - ap specialist
+    - ap clerk
+    - accounts payable associate
+  "accounts receivable specialist":
+    - accounts receivable clerk
+    - ar specialist
+    - ar clerk
+    - collections specialist
+  "human resources generalist":
+    - hr generalist
+    - hr coordinator
+    - human resources coordinator
+    - people operations specialist
+    - hr business partner
+  "recruiter":
+    - talent acquisition specialist
+    - talent acquisition partner
+    - corporate recruiter
+    - staffing consultant
+    - technical recruiter
+  "compliance analyst":
+    - compliance specialist
+    - compliance officer
+    - regulatory analyst
+    - aml analyst
+    - kyc analyst
+  "procurement specialist":
+    - purchasing agent
+    - buyer
+    - procurement analyst
+    - sourcing specialist
+    - supply chain analyst
+
+# Local titles. Britain keeps the ledger names: "purchase ledger clerk",
+# "sales ledger clerk", "credit controller", "chartered accountant".
+locales:
+  en-GB:
+    search:
+      "accountant": [chartered accountant, management accountant, financial accountant]
+      "accounts payable specialist": [purchase ledger clerk, accounts payable assistant]
+      "accounts receivable specialist": [sales ledger clerk, credit controller]
+      "bookkeeper": [accounts assistant, bookkeeping assistant]
+      "human resources generalist": [hr advisor, hr officer, personnel officer]
+      "recruiter": [recruitment consultant, recruitment adviser]
+      "procurement specialist": [buyer, purchasing officer]
+    match:
+      "compliance analyst": [compliance officer]
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - sales associate
+  - warehouse associate
+  - delivery driver
+
+credentials:
+  common:
+    - CPA
+    - CMA
+    - QuickBooks
+    - Excel
+    - SAP
+    - SHRM-CP
+    - bilingual Spanish
+
+shifts:
+  - 1st shift
+  - hybrid
+  - remote
+
+notes: >
+  Publishes reliably through SmartRecruiters and Greenhouse. Expect
+  "coordinator" and "specialist" postings to sit slightly below the searched
+  titles, which is what the alias lists exist for.

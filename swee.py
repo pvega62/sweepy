@@ -3,20 +3,25 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime
+import functools
 import logging
 import os
 import re
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _dist_version
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 # OpenBLAS reads this once at load time, so it must be set before the engine
 # imports below pull in numpy through pandas.
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
+from engine import countries as _registry
+from engine import locales as _locales
 from engine import timefmt
+from engine.backfill import backfill_descriptions
 from engine.config import (
     DOCS_URL,
     last_profile_path,
@@ -26,6 +31,7 @@ from engine.config import (
     save_profile,
 )
 from engine.discovery import (
+    _record_skips,
     build_cache,
     build_circuit,
     dedupe_jobs,
@@ -38,12 +44,35 @@ from engine.docx import convert_docx_to_pdf
 from engine.engines import install_engines, status_table
 from engine.enrich import enrich_jobs, get_tracks
 from engine.exporter import export_to_csv, export_to_json, export_to_png
+from engine.filters import describe as describe_filters
+from engine.filters import filter_jobs
+from engine.handoff import console_lines as handoff_lines
+from engine.handoff import search_links
+from engine.harvest import harvest_from_jobs
 from engine.history import SweepHistory, build_history, history_scope
-from engine.logging import enable_debug_logging, recent_log_lines
+from engine.locations import (
+    LocationFilter,
+    country_for_search,
+    expand_city_radius,
+    expand_radius,
+    filter_by_location,
+    radius_in_miles,
+)
+from engine.logging import (
+    count_issues,
+    enable_debug_logging,
+    issue_summary,
+    log_hint_for_user,
+    recent_log_lines,
+)
 from engine.pdf_builder import build_pdf
 from engine.portfolio import PORTFOLIO_SUFFIXES, looks_like_url, normalize_portfolio
-from engine.report import build_report
+from engine.report import build_report, report_limit
 from engine.scorer import normalize_synonyms, score_jobs, score_jobs_by_track
+from engine.sectors import describe as describe_sectors
+from engine.sectors import plan_search
+from engine.sectors import thin as thin_sectors
+from engine.sources._common import title_excluded
 from engine.sweep_config import normalize_sources, validate_sources
 from engine.tracking import carried_count, load_previous, tracking_enabled
 from engine.updater import check_for_updates, update_sweepy
@@ -116,6 +145,32 @@ def _split_list(value: Optional[str]) -> list:
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
 
+def _split_places(value: Optional[str]) -> list:
+    """Split a ``--locations`` value without breaking ``New York, NY`` apart.
+
+    Commas belong inside a place name, so this accepts ``;`` or ``|`` between
+    places and treats a value with neither as one place.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return []
+    parts = re.split(r"[;|]", text) if re.search(r"[;|]", text) else [text]
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _nationwide(search: dict, target_locations=None) -> bool:
+    """Decide whether the sweep covers the whole country.
+
+    An explicit ``nationwide`` in the profile wins. Otherwise the sweep is
+    nationwide only when it names no place at all, which keeps every existing
+    profile behaving exactly as it did before the location filter existed.
+    """
+    explicit = search.get("nationwide")
+    if explicit is not None:
+        return bool(explicit)
+    return not (list(target_locations or []) or list(search.get("locations") or []))
+
+
 def _portfolio_sources(
     values, track_names, default_track: str = ""
 ) -> list:
@@ -174,6 +229,341 @@ def _portfolio_sources(
     return entries
 
 
+def _primary_location(search: dict) -> str:
+    """Return the one place the query engines search.
+
+    ``search.primary_location`` wins, then ``search.location``, then the first
+    city in ``search.locations``, then the ZIP. The area filter still covers
+    every named city; only the query engines need a single answer.
+    """
+    for key in ("primary_location", "location"):
+        value = str(search.get(key) or "").strip()
+        if value:
+            return value
+    named = [str(place).strip() for place in (search.get("locations") or []) if str(place).strip()]
+    if named:
+        return named[0]
+    if search.get("zip"):
+        return str(search["zip"])
+    return ""
+
+
+def _radius_request(search: dict, country: str = "") -> tuple:
+    """Read the profile's radius as ``(value, unit)``.
+
+    A profile may write ``radius_km``, ``radius_miles``, or either with an
+    explicit ``radius_unit``. When the profile names no unit, the country
+    decides: miles in the United States, kilometres everywhere else. Returns
+    ``(0.0, "")`` when the profile asks for no radius, so the caller skips the
+    whole expansion.
+    """
+    unit = str(search.get("radius_unit") or "").strip().lower()
+    kilometres = search.get("radius_km")
+    miles = search.get("radius_miles")
+    try:
+        if kilometres is not None:
+            value = float(kilometres)
+            unit = unit or "km"
+        elif miles is not None:
+            value = float(miles)
+            unit = unit or "mi"
+        else:
+            return 0.0, ""
+    except (TypeError, ValueError):
+        return 0.0, ""
+    if value <= 0:
+        return 0.0, ""
+    if not unit.startswith(("k", "m")):
+        unit = "mi" if _registry.uses_imperial_distance(country) else "km"
+    if not unit.startswith(("k", "m")):
+        unit = "km"
+    return value, ("km" if unit.startswith("k") else "mi")
+
+
+def _set_radius(search: dict, args) -> None:
+    """Store a ``--radius`` in the unit the caller asked for.
+
+    The profile carries two keys, ``radius_miles`` and ``radius_km``, and a
+    wrong pair is read wrong: ``_radius_request`` believes an explicit
+    ``radius_unit`` over the key it finds. Writing ``radius_miles`` next to a
+    leftover ``radius_unit: km`` therefore turned 25 miles into 25 kilometres.
+    The flag keeps the profile's unit when it names none, and always writes the
+    key that matches the unit it settled on.
+    """
+    value = float(args.radius)
+    flag_unit = str(getattr(args, "radius_unit", "") or "").strip().lower()
+    unit = flag_unit or str(search.get("radius_unit") or "").strip().lower()
+    search.pop("radius_unit", None)
+    if unit.startswith("k"):
+        search.pop("radius_miles", None)
+        search["radius_km"] = value
+    else:
+        search.pop("radius_km", None)
+        search["radius_miles"] = value
+    if unit:
+        search["radius_unit"] = "km" if unit.startswith("k") else "mi"
+
+
+def _area_targets(search: dict, country: str = "") -> tuple:
+    """Resolve the places the area filter accepts: ``(places, label, expanded)``.
+
+    A named city is a point; a ZIP and a radius describe the area around it. A
+    profile that carries both asked for the area, so the radius expands and the
+    named city joins the list as one more target. Reading only the city dropped
+    every posting in Brooklyn, Queens, and Jersey City from a 25-mile search.
+
+    A postal code refines the city, wherever the profile sits. The code centres
+    the radius when the bundled table holds it -- the United States ships one,
+    and ``tools/fetch_geo_data.py --postal <CC>`` builds any other. When the
+    table is missing or does not hold the code, the radius falls back to the
+    named city through the world city bundle, so a London profile is never left
+    with no area at all. ``expanded`` is 0 when neither source resolves, so the
+    caller can say so.
+    """
+    targets = [str(place) for place in (search.get("locations") or []) if str(place).strip()]
+    label = ""
+    expanded: list = []
+    radius, unit = _radius_request(search, country)
+    if radius:
+        zip_code = str(search.get("zip") or "").strip()
+        city = str(search.get("location") or "").strip()
+        if zip_code:
+            miles = radius_in_miles(radius, unit)
+            expanded = expand_radius(zip_code, miles, country)
+            if expanded:
+                label = f"{radius:g} {unit} of {zip_code}"
+        if not expanded and city:
+            expanded = expand_city_radius(city, radius, unit, country)
+            if expanded:
+                label = f"{radius:g} {unit} of {city}"
+        for place in expanded:
+            if place not in targets:
+                targets.append(place)
+    if not targets and search.get("location"):
+        targets = [str(search["location"])]
+    return targets, label, len(expanded)
+
+
+def _write_empty_reports(base_output_path: str, formats: list, config: dict, log_fn) -> dict:
+    """Write the requested files for a sweep that found nothing.
+
+    A run that produces no rows used to write a PDF and skip the CSV and JSON, so
+    a missing file read as breakage. Every requested format now exists whatever
+    the outcome: the PDF says no role matched, the CSV carries its header row, and
+    the JSON carries ``[]``.
+    """
+    written: dict = {}
+    pdf_file = f"{base_output_path}.pdf"
+    if "pdf" in formats or "png" in formats:
+        pages = build_report([], pdf_file, config)
+        log_fn(f"  -> Building PDF: {pages} page (0 roles)")
+        log_fn(f"  * PDF saved: {pdf_file}")
+        written["pdf"] = os.path.realpath(pdf_file)
+    if "png" in formats:
+        try:
+            written["png"] = export_to_png(pdf_file, base_output_path)
+        except Exception as e:
+            log_fn(f"  [x] Could not build PNG: {e}")
+    if "csv" in formats:
+        csv_file = f"{base_output_path}.csv"
+        rows, cols = export_to_csv([], csv_file)
+        log_fn(f"  -> Building CSV: {rows} rows, {cols} columns")
+        log_fn(f"  * CSV saved: {csv_file}")
+        written["csv"] = os.path.realpath(csv_file)
+    if "json" in formats:
+        json_file = f"{base_output_path}.json"
+        export_to_json([], json_file)
+        log_fn(f"  * JSON saved: {json_file}")
+        written["json"] = os.path.realpath(json_file)
+    return written
+
+
+def _cap_queries(
+    queries: list,
+    search: dict,
+    log_fn: Callable,
+    *,
+    locations: int = 1,
+    extras: Optional[list] = None,
+    locale: str = "",
+) -> list:
+    """Hold the number of titles sent to query engines inside a budget.
+
+    Query engines cost one request per title per location, so a 23-sector
+    selection would run for hours. The wider list still recognizes postings from
+    the board readers, which cost one request per employer regardless of titles.
+
+    ``max_queries`` bounds the titles and ``max_query_pairs`` bounds the product
+    of titles and locations, so a profile that later searches several metros
+    cannot multiply its requests past the same budget.
+
+    ``extras`` are local titles and hand-written aliases. They get their own
+    allowance (``max_locale_queries``, default 4) rather than competing with the
+    profile's own titles, because appending them to the same list let the cap
+    cut every one of them: a UK ``staff nurse`` was recognized and never asked.
+    """
+    try:
+        per_location = int(search.get("max_queries", 12))
+    except (TypeError, ValueError):
+        per_location = 12
+    try:
+        pairs = int(search.get("max_query_pairs", 12))
+    except (TypeError, ValueError):
+        pairs = 12
+    cap = per_location
+    if pairs > 0:
+        cap = min(cap, max(1, pairs // max(1, int(locations or 1))))
+    kept = list(queries)
+    if cap > 0 and len(queries) > cap:
+        log_fn(
+            f"  * Query budget: {cap} of {len(queries)} titles go to the search engines; "
+            f"the other {len(queries) - cap} still recognize board postings."
+        )
+        log_fn(
+            "    Raise `search.max_queries` or `search.max_query_pairs` to send more, "
+            "or narrow the sector list."
+        )
+        kept = list(queries[:cap])
+
+    extra_list = [str(term) for term in (extras or []) if str(term).strip()]
+    if not extra_list:
+        return kept
+    try:
+        extra_cap = int(search.get("max_locale_queries", 4))
+    except (TypeError, ValueError):
+        extra_cap = 4
+    chosen = extra_list if extra_cap <= 0 else extra_list[:extra_cap]
+    if locale:
+        label = _locales.label(locale)
+        log_fn(
+            f"  * Locale {label} ({locale}): {len(chosen)} local title(s) join the queries — "
+            f"{', '.join(chosen)}"
+        )
+    else:
+        log_fn(
+            f"  * Alias titles: {len(chosen)} custom title(s) join the queries — "
+            f"{', '.join(chosen)}"
+        )
+    if extra_cap > 0 and len(extra_list) > extra_cap:
+        log_fn(
+            f"    {len(extra_list) - extra_cap} more local title(s) stay recognition-only. "
+            "Raise `search.max_locale_queries` to send them."
+        )
+    return kept + chosen
+
+
+def _locale_notice(search_country: str, planned: dict) -> list:
+    """The log lines that say why a sweep asks for titles in English.
+
+    Local titles arrive only through a sector that carries them, or a
+    hand-written alias. Without one, the sweep sends an English question to a
+    market that uses other words, and nothing in the log said so.
+    """
+    if not search_country or planned.get("extra_queries"):
+        return []
+    country_label = _registry.country_name(search_country) or search_country
+    if _locales.needs_local_titles(search_country):
+        return [
+            f"  * Titles go to the boards in English: no local titles for "
+            f"{country_label} ({search_country}) yet. Write the words you want "
+            "with `search.title_aliases`."
+        ]
+    local = _locales.for_country(search_country)
+    if not local:
+        return []
+    return [
+        f"  * Titles go to the boards in English: no {_locales.label(local)} titles "
+        "apply to this profile. Local words come from a sector that carries them; "
+        "`search.title_aliases` writes your own."
+    ]
+
+
+
+def _apply_runtime_overrides(profile: dict, args) -> dict:
+    """Fold the sweep-time flags into a loaded profile.
+
+    ``--profile`` and ``--run`` used to drop every flag except dedupe and
+    include-seen, so ``--no-cache`` and ``--timeout`` silently did nothing.
+    Returns the same dict, edited in place, so the caller keeps its identity.
+    """
+    search = dict(profile.get("search") or {})
+    changed_search = False
+    # ``--titles`` and ``--location`` used to apply only to headless setup, so
+    # passing them next to ``--profile`` quietly did nothing.
+    if getattr(args, "titles", None):
+        search["titles"] = _split_list(args.titles)
+        changed_search = True
+    if getattr(args, "sector", None):
+        search["sectors"] = _split_list(args.sector)
+        changed_search = True
+    if getattr(args, "location", None):
+        search["location"] = str(args.location).strip()
+        changed_search = True
+    if getattr(args, "locations", None):
+        search["locations"] = _split_places(args.locations)
+        changed_search = True
+    if getattr(args, "zip", None):
+        search["zip"] = str(args.zip).strip()
+        changed_search = True
+    if getattr(args, "radius", None):
+        _set_radius(search, args)
+        changed_search = True
+    if getattr(args, "nationwide", None) is not None:
+        search["nationwide"] = bool(args.nationwide)
+        changed_search = True
+    if changed_search:
+        profile["search"] = search
+
+    sources = dict(profile.get("sources") or {})
+    changed_sources = False
+    if getattr(args, "sources", None):
+        sources["enabled"] = _split_list(args.sources)
+        changed_sources = True
+    if getattr(args, "jobspy_sites", None):
+        sources["jobspy"] = {**(sources.get("jobspy") or {}), "sites": _split_list(args.jobspy_sites)}
+        changed_sources = True
+    if getattr(args, "hirehunt_sources", None):
+        sources["hirehunt"] = {
+            **(sources.get("hirehunt") or {}),
+            "sources": _split_list(args.hirehunt_sources),
+        }
+        changed_sources = True
+    if getattr(args, "jobdrop_sites", None):
+        sources["jobdrop"] = {**(sources.get("jobdrop") or {}), "sites": _split_list(args.jobdrop_sites)}
+        changed_sources = True
+    if getattr(args, "openroles_companies", None):
+        sources["openroles"] = {
+            **(sources.get("openroles") or {}),
+            "companies": _split_list(args.openroles_companies),
+        }
+        changed_sources = True
+    if changed_sources:
+        profile["sources"] = sources
+
+    if args.timeout or args.cache_ttl is not None or getattr(args, "no_cache", False):
+        orchestrator = dict(profile.get("orchestrator") or {})
+        cache = dict(profile.get("cache") or {})
+        if args.timeout:
+            orchestrator["timeout_per_source_seconds"] = args.timeout
+        if args.cache_ttl is not None:
+            cache["ttl_seconds"] = args.cache_ttl
+        if getattr(args, "no_cache", False):
+            cache["enabled"] = False
+        profile["orchestrator"] = orchestrator
+        profile["cache"] = cache
+
+    history_days = getattr(args, "history_days", None)
+    no_history = getattr(args, "no_history", False)
+    if history_days is not None or no_history:
+        history = dict(profile.get("history") or {})
+        if history_days is not None:
+            history["retention_days"] = max(0, history_days)
+        if no_history:
+            history["enabled"] = False
+        profile["history"] = history
+    return profile
+
+
 def _setup_headless(args) -> None:
     """Build or update a profile from flags without opening the wizard."""
     base: dict = {}
@@ -184,16 +574,18 @@ def _setup_headless(args) -> None:
     resume = dict(base.get("resume") or {})
 
     name = args.name or base.get("name")
+    sector_codes = _split_list(getattr(args, "sector", None))
     titles = _split_list(args.titles) or list(search.get("titles") or [])
     location = args.location or search.get("location")
     resume_path = args.resume or resume.get("path")
+    area_flags = bool(getattr(args, "locations", None) or getattr(args, "zip", None))
 
     missing = [
         label
         for label, value in (
             ("--name", name),
-            ("--titles", titles),
-            ("--location", location),
+            ("--titles or --sector", titles or sector_codes),
+            ("--location", location or area_flags),
             ("--resume", resume_path),
         )
         if not value
@@ -205,12 +597,30 @@ def _setup_headless(args) -> None:
 
     profile = copy.deepcopy(base)
     profile["name"] = name
-    search.update({"titles": titles, "location": location})
+    search.update({"location": location or ""})
+    if sector_codes:
+        # A sector fills the title list on its own. Drop an inherited title list
+        # so the setup does not silently search both.
+        search["sectors"] = sector_codes
+        if not _split_list(args.titles):
+            search.pop("titles", None)
+    elif titles:
+        search["titles"] = titles
+    if getattr(args, "locations", None):
+        search["locations"] = _split_places(args.locations)
+    if getattr(args, "zip", None):
+        search["zip"] = str(args.zip).strip()
+    if getattr(args, "radius", None):
+        _set_radius(search, args)
+    if getattr(args, "nationwide", None) is not None:
+        search["nationwide"] = bool(args.nationwide)
     profile["search"] = search
     resume["path"] = resume_path
     profile["resume"] = resume
 
     sources = dict(profile.get("sources") or {})
+    if not base:
+        sources.setdefault("seed_lists", {"enabled": False})
     if args.sources:
         sources["enabled"] = _split_list(args.sources)
     if args.jobspy_sites:
@@ -222,15 +632,37 @@ def _setup_headless(args) -> None:
         }
     if args.jobdrop_sites:
         sources["jobdrop"] = {**(sources.get("jobdrop") or {}), "sites": _split_list(args.jobdrop_sites)}
-    if args.openroles_companies:
+    if args.openroles_companies is not None:
+        # An explicit empty value says "no companies", which cannot run. A flag
+        # left off says nothing, so the curated seed list fills in.
+        companies = _split_list(args.openroles_companies)
+        if not companies:
+            raise ValueError(
+                "openroles.companies must list at least one company slug, "
+                "such as figma, stripe, or notion"
+            )
         sources["openroles"] = {
             **(sources.get("openroles") or {}),
-            "companies": _split_list(args.openroles_companies),
+            "companies": companies,
         }
-    if args.apify_actor:
-        sources["apify"] = {**(sources.get("apify") or {}), "actor": args.apify_actor}
     if sources:
         profile["sources"] = sources
+
+    requested_engines = sources.get("enabled") or []
+    if isinstance(requested_engines, str):
+        requested_engines = [part.strip().lower() for part in requested_engines.split(",")]
+    openroles_requested = (
+        "openroles" in {str(name).strip().lower() for name in requested_engines}
+        or (sources.get("openroles") or {}).get("enabled") is True
+    )
+    preview = normalize_sources(profile)
+    openroles_companies = preview["engines"]["openroles"].get("companies") or []
+    seed_lists_enabled = preview["engines"]["ats"]["sources"]["seed_lists"]["enabled"]
+    if openroles_requested and not openroles_companies and not seed_lists_enabled:
+        raise ValueError(
+            "OpenRoles needs company slugs. Pass --openroles-companies or configure "
+            "sources.seed_lists.enabled: true to use the curated list."
+        )
 
     if args.timeout or args.cache_ttl is not None or args.no_cache:
         orchestrator = dict(profile.get("orchestrator") or {})
@@ -310,6 +742,16 @@ def main() -> None:
     parser.add_argument("--update", action="store_true", help="Pull the latest Sweepy code and reinstall dependencies")
     parser.add_argument("--check-update", action="store_true", help="Report whether a newer Sweepy version exists")
     parser.add_argument(
+        "--check-keys",
+        action="store_true",
+        help="Show which keyed services have an environment variable set",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="With --check-keys, ask every ready service for three rows to prove the key works",
+    )
+    parser.add_argument(
         "--list-engines",
         action="store_true",
         help="Show every job engine, what it scrapes, and whether it is installed",
@@ -339,7 +781,6 @@ def main() -> None:
         metavar="SLUGS",
         help="Company slugs for openroles, comma-separated",
     )
-    parser.add_argument("--apify-actor", metavar="ACTOR", help="Apify actor id for a headless setup")
     parser.add_argument("--timeout", type=int, metavar="SECONDS", help="Per-source timeout in seconds")
     parser.add_argument("--cache-ttl", type=int, metavar="SECONDS", help="Cache lifetime in seconds")
     parser.add_argument("--no-cache", action="store_true", help="Disable the discovery cache")
@@ -349,9 +790,19 @@ def main() -> None:
         help="Keep duplicate postings from separate boards for this sweep",
     )
     parser.add_argument(
+        "--no-backfill",
+        action="store_true",
+        help="Skip fetching posting text for the top roles that arrived without one",
+    )
+    parser.add_argument(
         "--include-seen",
         action="store_true",
         help="Report postings seen in an earlier sweep too",
+    )
+    parser.add_argument(
+        "--include-dead",
+        action="store_true",
+        help="Re-check postings confirmed dead in the last day",
     )
     parser.add_argument(
         "--reset-history",
@@ -382,7 +833,42 @@ def main() -> None:
     )
     parser.add_argument("--name", help="Candidate name for a headless setup")
     parser.add_argument("--titles", metavar="TITLES", help="Target titles, comma-separated")
+    parser.add_argument(
+        "--sector",
+        metavar="CODES",
+        help=(
+            "Sector codes to search, comma-separated (for example 53 or 53,43), or "
+            "`all` for the whole catalogue"
+        ),
+    )
     parser.add_argument("--location", help="Target location for a headless setup")
+    parser.add_argument(
+        "--locations",
+        metavar="PLACES",
+        help="Several places to keep, comma-separated (a headless setup); overrides --location for filtering",
+    )
+    parser.add_argument(
+        "--zip",
+        metavar="ZIP",
+        help="Postal code for a radius search; the US table ships, and --postal <CC> on tools/fetch_geo_data.py builds another country",
+    )
+    parser.add_argument(
+        "--radius",
+        type=float,
+        metavar="DISTANCE",
+        help="Radius around --zip or --location; miles in the US and kilometres elsewhere unless --radius-unit says otherwise",
+    )
+    parser.add_argument(
+        "--radius-unit",
+        choices=["mi", "km"],
+        help="Unit for --radius: mi or km",
+    )
+    parser.add_argument(
+        "--nationwide",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Ignore the location filter and keep every posting",
+    )
     parser.add_argument("--resume", metavar="PATH", help="Resume path for a headless setup")
     parser.add_argument(
         "--portfolio",
@@ -423,6 +909,23 @@ def main() -> None:
 
     if args.check_update:
         print(check_for_updates())
+        sys.exit(0)
+
+    if args.check_keys:
+        from engine.adapters import keyed_api_adapter as _keyed
+
+        print("Keyed services read a free key from an environment variable:")
+        for line in _keyed.describe():
+            print(f"  {line}")
+        if args.live:
+            # A key that is set is not a key that works, and a rejected key
+            # otherwise surfaces as an empty sweep. One request settles it.
+            print("\nAsking each ready service for three rows:")
+            ready = _keyed.available_providers()
+            if not ready:
+                print("  Nothing to ask; every service needs a key first.")
+            for provider in ready:
+                print(f"  {_keyed.probe(provider)}")
         sys.exit(0)
 
     if args.list_engines:
@@ -493,8 +996,11 @@ def main() -> None:
             args.profile,
             use_last=args.run,
             deduplicate=not args.no_dedupe,
+            backfill=not args.no_backfill,
             include_seen=args.include_seen,
+            include_dead=args.include_dead,
             reset_history=args.reset_history,
+            args=args,
         )
         sys.exit(0)
 
@@ -578,8 +1084,11 @@ def _run_from_cli(
     *,
     use_last: bool,
     deduplicate: bool = True,
+    backfill: bool = True,
     include_seen: bool = False,
+    include_dead: bool = False,
     reset_history: bool = False,
+    args=None,
 ) -> None:
     """Run the sweep pipeline, resolving the last saved profile when ``--run`` is set."""
     if not profile_path and use_last:
@@ -593,11 +1102,23 @@ def _run_from_cli(
     if reset_history and profile_path:
         _clear_history(profile_path)
 
+    # Load once so the sweep-time flags can be folded in; the stem still points
+    # at the file so history and output names match a plain `--run`. A missing
+    # file stays the pipeline's error to raise, as it was before.
+    config = None
+    if profile_path and os.path.exists(profile_path):
+        config = load_config(profile_path)
+        if args is not None:
+            config = _apply_runtime_overrides(config, args)
+
     try:
         run_sweep_pipeline(
             profile_path=profile_path,
+            profile_dict=config,
             deduplicate=deduplicate,
+            backfill=backfill,
             include_seen=include_seen,
+            include_dead=include_dead,
             execution_method="cli",
         )
     except FileNotFoundError as e:
@@ -665,6 +1186,78 @@ def _copy_to_destinations(files: list, destinations: list, label: str, log_fn: C
             log_fn(f"  [x] Could not copy {label} to {dest!r}: {e}")
 
 
+_FOOTER_RULE = "-" * 80
+
+_SKIP_REASONS = {
+    "circuit_open": "circuit open after earlier failures; retried next sweep",
+    "timeout": "timed out",
+    "unknown source": "not a known engine",
+}
+
+
+def _describe_skip(entry: dict) -> str:
+    """Translate a machine skip reason into the sentence the user reads."""
+    reason = str(entry.get("reason") or "failed")
+    return _SKIP_REASONS.get(reason, reason)
+
+
+def _print_sweep_footer(result: dict, log_fn: Callable) -> list:
+    """Close the sweep with what needs action and where the detail lives."""
+    notes = []
+    dead = result.get("removed") or []
+    if dead:
+        shown = ", ".join(str(job.get("url", "?")) for job in dead[:3])
+        more = f" (+{len(dead) - 3} more)" if len(dead) > 3 else ""
+        notes.append(f"{len(dead)} new posting(s) had dead links: {shown}{more}")
+    gaps = [
+        entry for entry in (result.get("skipped_sources") or [])
+        if entry.get("kind") != "area"
+    ]
+    if gaps:
+        shown = ", ".join(str(entry.get("name", "unknown")) for entry in gaps[:5])
+        more = f" (+{len(gaps) - 5} more)" if len(gaps) > 5 else ""
+        notes.append(f"{len(gaps)} source(s) returned nothing: {shown}{more}")
+    seen = result.get("previously_seen_count") or 0
+    if seen and not result.get("active_count"):
+        notes.append(f"{seen} postings came from earlier sweeps; --include-seen shows them")
+    summary = issue_summary()
+    if summary:
+        notes.append(summary)
+    if not notes and not result.get("active_count"):
+        notes.append("No postings matched; widen the radius, titles, or location.")
+
+    log_fn("")
+    log_fn(_FOOTER_RULE)
+    if notes:
+        log_fn("Things to know:")
+        for note in notes:
+            log_fn(f"  - {note}")
+    else:
+        log_fn("Nothing needs your attention.")
+    log_fn(log_hint_for_user())
+    log_fn(_FOOTER_RULE)
+    return notes
+
+
+def _finish(result: dict, log_fn: Callable) -> dict:
+    """Attach the closing block and its structured twin to a result dict."""
+    result["notes"] = _print_sweep_footer(result, log_fn)
+    result["log_hint"] = log_hint_for_user()
+    return result
+
+
+def _counts_issues(fn: Callable) -> Callable:
+    """Tally WARNING and ERROR records for the sweep running in this thread."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with count_issues():
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@_counts_issues
 def run_sweep_pipeline(
     profile_path: Optional[str] = None,
     profile_dict: Optional[dict] = None,
@@ -673,7 +1266,9 @@ def run_sweep_pipeline(
     progress: Optional[Callable[[int, int, str], None]] = None,
     include_roles: bool = False,
     deduplicate: bool = True,
+    backfill: bool = True,
     include_seen: bool = False,
+    include_dead: bool = False,
     execution_method: str = "direct",
     timestamp: Optional[str] = None,
 ) -> dict:
@@ -716,13 +1311,44 @@ def run_sweep_pipeline(
 
     name = config.get("name", "Job Seeker")
     search = config.get("search", {})
-    titles = search.get("titles", [])
     location = search.get("location", "")
+
+    # Query engines cost one request per title per location, so they get one
+    # metro and the board readers carry the rest of the area. A profile that
+    # names only `locations` still needs a query location, or JobSpy searches
+    # the whole country and the area filter throws most of it away.
+    named_places = [str(place).strip() for place in (search.get("locations") or []) if str(place).strip()]
+    location = _primary_location(search)
+
+    # The country routes the query engines, and a profile that names one wins
+    # over the inference. Without this a London sweep asks the American Indeed
+    # site and comes back with nothing.
+    search_country = country_for_search(location, search.get("country"))
+
+    # A sector selection, or a manual alias map, decides which titles count as a
+    # match. Resolve both here so everything downstream sees plain lists. Local
+    # titles arrive in the same call, scoped to the profile's own canonicals.
+    planned = plan_search(search)
+    titles = planned["titles"]
+    query_titles = _cap_queries(
+        planned["queries"],
+        search,
+        log_fn,
+        extras=planned.get("extra_queries") or (),
+        locale=planned.get("locale") or "",
+    )
+    exclude_titles = planned["exclude_titles"]
+    sector_labels = planned["sectors"]
+    if not titles:
+        raise ValueError("No search titles. Set search.titles, or search.sectors such as [\"53\"].")
+
     remote_only = search.get("remote_only", False)
     include_hybrid = search.get("include_hybrid", True)
     min_salary = search.get("min_salary", 0)
     salary_from_description = bool(search.get("salary_from_description", True))
-    filter_titles = bool(search.get("filter_titles", False))
+    # A sector's match list is already wide, so filtering on it is safe and is
+    # what keeps a board's whole catalog out of the report.
+    filter_titles = bool(search.get("filter_titles", bool(sector_labels)))
 
     resume = config.get("resume", {})
     resume_path = resume.get("path", "")
@@ -759,7 +1385,7 @@ def run_sweep_pipeline(
     timefmt.resolve_timezone(filename_timezone)
     job_tracking = tracking_enabled(export)
 
-    titles_display = ", ".join(titles) if titles else "All Titles"
+    titles_display = ", ".join(query_titles) if query_titles else "All Titles"
     location_suffix = []
     if remote_only:
         location_suffix.append("remote only")
@@ -781,66 +1407,255 @@ def run_sweep_pipeline(
         log_fn("  * Profile loaded from in-memory configuration")
     log_fn(f"  * Search titles: {titles_display}")
     log_fn(f"  * Location: {location_display}")
+    if search_country:
+        route = _registry.indeed_route(search_country)
+        country_label = _registry.country_name(search_country) or search_country
+        route_note = f"Indeed: {route}" if route else "Indeed has no site here, so it stays out"
+        log_fn(f"  * Country: {country_label} ({search_country}); {route_note}")
+        for line in _locale_notice(search_country, planned):
+            log_fn(line)
+    else:
+        # A bare city can belong to two countries, so the parser refuses to
+        # guess: "London" is Britain and Ontario, "Santa Fe" is New Mexico and
+        # Argentina. Refusing is right, but the fallback is the American Indeed
+        # site, so say that out loud and name the one-line fix.
+        log_fn(
+            "  * Country: undetermined, so Indeed is asked for the United States. "
+            "Write the country with the place (\"London, UK\") or set search.country."
+        )
+    if sector_labels:
+        log_fn(f"  * Sector: {describe_sectors({'sectors': sector_labels})}")
+        log_fn(
+            f"    {len(query_titles)} searched, {len(titles)} recognized as a match"
+            + (f", {len(exclude_titles)} excluded titles" if exclude_titles else "")
+        )
+        thin_here = thin_sectors({"sectors": sector_labels})
+        if thin_here:
+            names = ", ".join(f"{item['code']} {item['name']}" for item in thin_here)
+            log_fn(f"    Thin coverage: {names} hire mostly where no board publishes a listing.")
 
     # [2/5] Discovering roles
     _progress(2, 5, "Discovering roles")
     log_fn("\n[2/5] Discovering roles...")
     log_fn(f"  * Cross-board duplicate checking: {'enabled' if deduplicate else 'disabled'}")
-    jobs, platform_counts = discover_jobs(
-        titles, location, remote_only, include_hybrid, min_salary, platforms,
-        sources_config=sources, runtime=runtime, cache=cache, circuit=circuit,
-        skipped=skipped_sources, progress=progress, deduplicate=deduplicate,
-        salary_from_description=salary_from_description, filter_titles=filter_titles,
-    )
-    source_jobs, source_counts = discover_sources(
-        sources, titles, location, remote_only, include_hybrid, min_salary,
-        platforms=platforms, runtime=runtime, cache=cache, circuit=circuit,
-        skipped=skipped_sources, progress=progress, deduplicate=deduplicate,
-        salary_from_description=salary_from_description,
-    )
-    extra_jobs, extra_counts = (
-        discover_engines(
-            extra_engines, titles, location, remote_only, include_hybrid, min_salary,
-            runtime=runtime, cache=cache, circuit=circuit,
-            skipped=skipped_sources, progress=progress, deduplicate=deduplicate,
-            salary_from_description=salary_from_description,
+    if len(named_places) > 1:
+        log_fn(
+            f"  * Query engines search {location}; the area filter covers "
+            f"{len(named_places)} cities"
         )
-        if extra_engines
-        else ([], {})
-    )
-    jobs = jobs + source_jobs + extra_jobs
-    for plat_name, count in {**source_counts, **extra_counts}.items():
+    # A ZIP-only profile still needs a query location, and Indeed accepts the
+    # radius in miles, so convert a kilometre profile before handing it over.
+    radius_value, radius_unit = _radius_request(search, search_country)
+    distance_miles = int(round(radius_in_miles(radius_value, radius_unit))) if radius_value else None
+    if distance_miles:
+        distance_miles = max(1, distance_miles)
+    if not location and search.get("zip"):
+        location = str(search["zip"])
+    # Native ATS and the optional engines hit different hosts, so overlap them.
+    # Skips land in separate buckets and merge below so _record_skips never
+    # races on read-modify-write.
+    native_skips: list = []
+    engine_skips: list = []
+
+    def _native_phase():
+        native_jobs, native_counts = discover_jobs(
+            titles, location, remote_only, include_hybrid, min_salary, platforms,
+            sources_config=sources, runtime=runtime, cache=cache, circuit=circuit,
+            skipped=native_skips, progress=progress, deduplicate=deduplicate,
+            salary_from_description=salary_from_description, filter_titles=filter_titles,
+            distance_miles=distance_miles, query_titles=query_titles,
+            country=search_country,
+        )
+        source_jobs, source_counts = discover_sources(
+            sources, titles, location, remote_only, include_hybrid, min_salary,
+            platforms=platforms, runtime=runtime, cache=cache, circuit=circuit,
+            skipped=native_skips, progress=progress, deduplicate=deduplicate,
+            salary_from_description=salary_from_description,
+            country=search_country,
+            local_titles=planned.get("extra_queries") or [],
+        )
+        for plat_name, count in source_counts.items():
+            native_counts[plat_name] = native_counts.get(plat_name, 0) + count
+        return native_jobs + source_jobs, native_counts
+
+    overlap = bool((runtime.get("orchestrator") or {}).get("parallel_engines", True))
+    if extra_engines and overlap:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            native_future = pool.submit(_native_phase)
+            engine_future = pool.submit(
+                discover_engines,
+                extra_engines, titles, location, remote_only, include_hybrid, min_salary,
+                runtime=runtime, cache=cache, circuit=circuit,
+                skipped=engine_skips, progress=progress, deduplicate=deduplicate,
+                salary_from_description=salary_from_description,
+                query_titles=query_titles,
+                country=search_country,
+            )
+            jobs, platform_counts = native_future.result()
+            extra_jobs, extra_counts = engine_future.result()
+    else:
+        jobs, platform_counts = _native_phase()
+        extra_jobs, extra_counts = (
+            discover_engines(
+                extra_engines, titles, location, remote_only, include_hybrid, min_salary,
+                runtime=runtime, cache=cache, circuit=circuit,
+                skipped=engine_skips, progress=progress, deduplicate=deduplicate,
+                salary_from_description=salary_from_description,
+                query_titles=query_titles,
+                country=search_country,
+            )
+            if extra_engines
+            else ([], {})
+        )
+
+    _record_skips(skipped_sources, native_skips + engine_skips)
+    jobs = jobs + extra_jobs
+    if config.get("harvest", True):
+        try:
+            harvested = harvest_from_jobs(jobs)
+            if harvested:
+                summary = ", ".join(f"{k} +{v}" for k, v in sorted(harvested.items()))
+                log_fn(f"  * Harvested new ATS boards from result links: {summary}")
+        except Exception as exc:  # noqa: BLE001 - harvesting must never abort a sweep
+            log.debug("Tenant harvest skipped: %s", exc)
+    # A widened match list (sector aliases) pulls in titles the sector does not
+    # want. Drop those before the counts are reported so the numbers stay honest.
+    if exclude_titles:
+        before_exclude = len(jobs)
+        jobs = [job for job in jobs if not title_excluded(job.get("title"), exclude_titles)]
+        removed_excludes = before_exclude - len(jobs)
+        if removed_excludes:
+            log_fn(f"  * Removed {removed_excludes} postings with an excluded title")
+    for plat_name, count in extra_counts.items():
         platform_counts[plat_name] = platform_counts.get(plat_name, 0) + count
     before_dedupe = len(jobs)
     jobs = dedupe_jobs(jobs, enabled=deduplicate)
     removed_duplicates = before_dedupe - len(jobs)
     if deduplicate and removed_duplicates:
         log_fn(f"  * Removed {removed_duplicates} redundant postings from other boards")
+
+    # Location filter. Nationwide is the default: a profile that names no place
+    # gets no geographic filter, so an existing run keeps its current behavior.
+    # ``search.location`` is the older single-value field; it only activates the
+    # filter when it parses to a real place, so "Remote" and "United States"
+    # still fall through to nationwide.
+    target_locations, radius_label, radius_count = _area_targets(search, search_country)
+    radius_value, radius_unit = _radius_request(search, search_country)
+    if radius_count:
+        log_fn(f"  * {radius_label} covers {radius_count} cities")
+    elif radius_value:
+        # Without a warning this reads as a working 25 km search that silently
+        # covers one city. Three cases land here: the city bundle is gone, the
+        # named place is not in it, and the postal code's country has no table.
+        log_fn("  * Radius search could not expand: no city data for this area.")
+        log_fn("    Run `python tools/fetch_geo_data.py --all` once for the city bundle.")
+        log_fn("    Run `--postal <CC>` for the postal code's country, then sweep again.")
+        if target_locations:
+            log_fn(f"    Until then the search covers {location or 'the named place'} only.")
+        else:
+            log_fn("    Until then the search covers the whole country.")
+    loc_filter = LocationFilter(
+        nationwide=_nationwide(search, target_locations),
+        locations=target_locations,
+        include_remote=bool(search.get("include_remote", True)),
+        unknown_policy=str(search.get("unknown_location") or "keep"),
+        label=radius_label,
+        country=search_country or str(search.get("country") or ""),
+    )
+    if loc_filter.active:
+        before_location = len(jobs)
+        kept_by_location, dropped_by_location, unknown_locations = filter_by_location(jobs, loc_filter)
+        # An empty result means the area name and the boards disagree, not that
+        # no jobs exist. Hand back everything and say so rather than deliver an
+        # empty report to someone looking for work.
+        guard_fired = bool(before_location and not kept_by_location)
+        if guard_fired:
+            log_fn(
+                f"  ! Location filter matched none of {before_location} postings in "
+                f"{loc_filter.describe()}; showing all of them."
+            )
+            log_fn("    Check the spelling, or set nationwide: true to skip the filter.")
+            kept_by_location = list(jobs)
+            dropped_by_location = 0
+            unknown_locations = 0
+        jobs = kept_by_location
+        # Never describe an out-of-area posting as if it were inside the area.
+        if guard_fired:
+            log_fn(
+                f"  * Location filter: overridden, all {before_location} postings kept "
+                f"because none matched {loc_filter.describe()}"
+            )
+        else:
+            log_fn(
+                f"  * Location filter: {len(jobs)} of {before_location} postings in {loc_filter.describe()}"
+            )
+        if unknown_locations:
+            log_fn(
+                f"    {unknown_locations} had no readable location and were "
+                f"{'kept' if loc_filter.unknown_policy == 'keep' else 'dropped'}"
+            )
+        if dropped_by_location:
+            skipped_sources.append({
+                "name": "area",
+                "reason": f"{dropped_by_location} postings outside {loc_filter.describe()}",
+                "kind": "area",
+            })
+    else:
+        reason = "nationwide" if loc_filter.nationwide else "no place named"
+        log_fn(f"  * Location filter: off ({reason})")
+
     for plat_name, count in platform_counts.items():
         dots = "." * max(3, 25 - len(plat_name))
         log_fn(f"  -> Searching {plat_name}{dots} Found {count} postings")
+    # Name every source that returned nothing; otherwise a refused board hides
+    # behind a healthy-looking total and the coverage reads as complete.
+    if skipped_sources:
+        log_fn("  Coverage gaps (excluded from the counts above):")
+        for entry in skipped_sources:
+            hits = int(entry.get("count", 1) or 1)
+            times = f" x{hits}" if hits > 1 else ""
+            log_fn(f"    [x] {entry.get('name', 'unknown')}: {_describe_skip(entry)}{times}")
     log_fn(f"  * Total discovered: {len(jobs)} postings")
     discovered_total = len(jobs)
     previously_seen_count = 0
+    known_dead_count = 0
 
-    if history is not None and not include_seen and jobs:
+    if history is not None and jobs:
         history_mode = (runtime.get("history") or {}).get("match", "url+role")
-        jobs, seen_jobs = history.filter_new(jobs, history_scope_key, match=history_mode)
-        previously_seen_count = len(seen_jobs)
-        if previously_seen_count:
-            log_fn(
-                f"  * Skipped {previously_seen_count} postings reported in an earlier sweep"
+        if history.reporting and not include_seen:
+            jobs, seen_jobs = history.filter_new(
+                jobs, history_scope_key, match=history_mode
             )
+            previously_seen_count = len(seen_jobs)
+            if previously_seen_count:
+                log_fn(
+                    f"  * Skipped {previously_seen_count} postings reported in an earlier sweep"
+                )
+        if not include_dead:
+            jobs, known_dead = history.filter_known_dead(
+                jobs, history_scope_key, match=history_mode
+            )
+            known_dead_count = len(known_dead)
+            if known_dead_count:
+                log_fn(f"  * Skipped {known_dead_count} postings already confirmed dead")
         log_fn(f"  * New postings: {len(jobs)}")
 
     if not jobs:
+        # The report stage still runs, so an empty sweep hands back the same set of
+        # files a full one does.
+        empty_base = os.path.join(
+            output_dir,
+            result_stem(profile_stem, execution_method, filename_timezone, timestamp),
+        )
+        os.makedirs(output_dir, exist_ok=True)
+        empty_reports = _write_empty_reports(empty_base, formats, config, log_fn)
         if previously_seen_count:
             message = (
                 f"No new postings since your last sweep ({previously_seen_count} already "
                 "reported). Run with --include-seen to review them."
             )
             log_fn(message)
-            return {
+            return _finish({
                 "status": "completed",
                 "message": message,
                 "discovered_count": discovered_total,
@@ -851,11 +1666,11 @@ def run_sweep_pipeline(
                 "top_match": None,
                 "roles": [],
                 "top_roles": [],
-                "reports": {},
+                "reports": empty_reports,
                 "skipped_sources": skipped_sources,
-            }
+            }, log_fn)
         log_fn("No jobs found matching your criteria. Try expanding your search.")
-        return {
+        return _finish({
             "status": "completed",
             "discovered_count": 0,
             "new_count": 0,
@@ -865,17 +1680,27 @@ def run_sweep_pipeline(
             "top_match": None,
             "roles": [],
             "top_roles": [],
-            "reports": {},
+            "reports": empty_reports,
             "skipped_sources": skipped_sources,
-        }
+        }, log_fn)
 
     # [3/5] Validating URLs
     _progress(3, 5, "Validating URLs")
     log_fn("\n[3/5] Validating URLs...")
     log_fn(f"  -> Checking all {len(jobs)} links for active status...")
-    valid_jobs, expired_count = filter_valid_jobs(jobs, progress=progress)
+    removed_jobs: List[dict] = []
+    valid_jobs, expired_count = filter_valid_jobs(
+        jobs, progress=progress, removed=removed_jobs
+    )
     if expired_count > 0:
-        log_fn(f"  [x] Removed {expired_count} expired postings (returned dead links or soft-404 redirects)")
+        log_fn(
+            f"  [x] Removed {expired_count} expired postings "
+            "(returned dead links or soft-404 redirects)"
+        )
+        for entry in removed_jobs[:5]:
+            log_fn(f"      - {entry['url']} ({entry['reason']})")
+        if len(removed_jobs) > 5:
+            log_fn(f"      ... and {len(removed_jobs) - 5} more")
     unverified_count = sum(1 for job in valid_jobs if job.get("unverified"))
     if unverified_count:
         log_fn(f"  * {len(valid_jobs)} active postings remain ({unverified_count} unverified)")
@@ -887,16 +1712,33 @@ def run_sweep_pipeline(
             f"{profile_stem}-"
             f"{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
         )
-        history.record(valid_jobs, history_scope_key, sweep_id=sweep_id)
-        history.prune()
+        if history.reporting:
+            history.record(valid_jobs, history_scope_key, sweep_id=sweep_id)
+            history.prune()
+        history.record_dead(removed_jobs, history_scope_key)
+        history.prune_dead()
 
     if not valid_jobs:
-        log_fn("All discovered jobs had invalid or dead links.")
-        return {
+        if previously_seen_count:
+            message = (
+                f"Found {len(jobs)} new posting(s), and every link was dead. "
+                f"{previously_seen_count} postings from earlier sweeps are still on file; "
+                "run with --include-seen to review them."
+            )
+        else:
+            message = (
+                f"Found {len(jobs)} posting(s), and every link was dead. "
+                "Try widening the radius or running again later."
+            )
+        log_fn(message)
+        return _finish({
             "status": "completed",
+            "message": message,
             "discovered_count": discovered_total,
             "new_count": len(jobs),
             "previously_seen_count": previously_seen_count,
+            "expired_count": expired_count,
+            "removed": removed_jobs,
             "history_scope": history_scope_key,
             "active_count": 0,
             "top_match": None,
@@ -904,40 +1746,140 @@ def run_sweep_pipeline(
             "top_roles": [],
             "reports": {},
             "skipped_sources": skipped_sources,
-        }
+        }, log_fn)
 
     # [4/5] Scoring against resume
     _progress(4, 5, "Scoring against resume")
     log_fn("\n[4/5] Scoring against resume...")
-    scored_jobs, extracted_keywords = (
-        score_jobs_by_track(
-            valid_jobs,
-            get_tracks(config),
+
+    def _score(jobs_to_score):
+        if resume.get("tracks"):
+            return score_jobs_by_track(
+                jobs_to_score,
+                get_tracks(config),
+                resume_path,
+                must_have_skills,
+                keywords_weight,
+                progress=progress,
+                synonyms=synonyms,
+            )
+        return score_jobs(
+            jobs_to_score,
             resume_path,
             must_have_skills,
             keywords_weight,
             progress=progress,
             synonyms=synonyms,
         )
-        if resume.get("tracks")
-        else score_jobs(
-            valid_jobs,
-            resume_path,
-            must_have_skills,
-            keywords_weight,
-            progress=progress,
-            synonyms=synonyms,
-        )
-    )
+
+    scored_jobs, extracted_keywords = _score(valid_jobs)
     sample_keywords = ", ".join(extracted_keywords[:8])
     if len(extracted_keywords) > 8:
         sample_keywords += "..."
-    log_fn(f"  -> Parsing resume: {resume_path}")
+    if resume_path:
+        log_fn(f"  -> Parsing resume: {resume_path}")
+    elif must_have_skills:
+        log_fn("  -> No resume path; scoring from the profile's must-have skills")
+    else:
+        log_fn("  -> No resume path and no skills; scoring by title overlap")
     log_fn(f"  -> Extracted {len(extracted_keywords)} keywords: {sample_keywords}")
     log_fn(f"  -> Scoring {len(scored_jobs)} roles against keywords...")
+
+    # A posting with no body scores on its title alone, so a run full of them
+    # ties at the top. Spend a fixed budget on the highest-ranked ones, then
+    # score again with the text they returned.
+    backfill_enabled = bool(search.get("backfill", backfill))
+    backfill_limit = int(search.get("backfill_limit") or 40)
+    if backfill_enabled and backfill_limit > 0:
+        missing_bodies = sum(
+            1 for job in valid_jobs if len(str(job.get("description") or "").strip()) < 40
+        )
+        if missing_bodies:
+            log_fn(
+                f"  -> Fetching posting text for up to {min(backfill_limit, missing_bodies)} "
+                f"of {missing_bodies} roles that arrived without one..."
+            )
+            filled = backfill_descriptions(
+                valid_jobs,
+                limit=backfill_limit,
+                progress=progress,
+            )
+            if filled:
+                log_fn(f"  * Recovered {filled} posting bodies; scoring again with the full text")
+                scored_jobs, extracted_keywords = _score(valid_jobs)
+            else:
+                log_fn("  * No posting text recovered; scores stay on titles alone")
+
+    # Hourly work filters on the schedule first: a role that names a shift the
+    # searcher cannot work is not a match at any wage. Both filters read the
+    # body, so they run after the backfill pass, and each refuses to empty the
+    # sweep rather than hand back a blank report.
+    filter_summary = {}
+    shift_terms = list(search.get("shifts") or [])
+    schedule_terms = list(search.get("schedules") or [])
+    required_credentials = list(search.get("credentials_required") or [])
+    excluded_credentials = list(search.get("credentials_excluded") or [])
+    if shift_terms or schedule_terms or required_credentials or excluded_credentials:
+        valid_jobs, filter_summary = filter_jobs(
+            valid_jobs,
+            shifts=shift_terms,
+            schedules=schedule_terms,
+            credentials_required=required_credentials,
+            credentials_excluded=excluded_credentials,
+        )
+        for line in describe_filters(filter_summary):
+            log_fn(line)
+        if (
+            filter_summary.get("shift_dropped")
+            or filter_summary.get("schedule_dropped")
+            or filter_summary.get("credentials_dropped")
+        ):
+            scored_jobs, extracted_keywords = _score(valid_jobs)
+        if filter_summary.get("shift_dropped"):
+            skipped_sources.append(
+                {
+                    "name": "shift",
+                    "reason": (
+                        f"{filter_summary['shift_dropped']} postings named a shift "
+                        f"you did not list ({', '.join(filter_summary['shifts'])})"
+                    ),
+                    "kind": "filter",
+                }
+            )
+        if filter_summary.get("schedule_dropped"):
+            skipped_sources.append(
+                {
+                    "name": "schedule",
+                    "reason": (
+                        f"{filter_summary['schedule_dropped']} postings named a schedule "
+                        f"you did not list ({', '.join(filter_summary['schedules'])})"
+                    ),
+                    "kind": "filter",
+                }
+            )
+        if filter_summary.get("credentials_dropped"):
+            skipped_sources.append(
+                {
+                    "name": "credentials",
+                    "reason": (
+                        f"{filter_summary['credentials_dropped']} postings named a "
+                        "credential you ruled out"
+                    ),
+                    "kind": "filter",
+                }
+            )
+
     scores = [j.get("match_score", 0) for j in scored_jobs]
     min_score, max_score = min(scores) if scores else 0, max(scores) if scores else 0
     log_fn(f"  * Scored all {len(scored_jobs)} roles (range: {min_score}% — {max_score}%)")
+    if scored_jobs and max_score == 0 and not resume_path:
+        # A resume-less profile scores on `must_have_skills` alone. If none of
+        # those terms appears in any posting, every card ties at zero and the
+        # report looks broken rather than empty. Say which knob fixes it.
+        log_fn(
+            "  ! No profile skill appears in any posting, so every score is 0. "
+            "Set resume.path to a resume, or add this field's own terms to must_have_skills."
+        )
 
     # [5/5] Generating reports
     _progress(5, 5, "Generating reports")
@@ -954,14 +1896,45 @@ def run_sweep_pipeline(
 
     generated_reports = {}
 
+    # The blocked channels still deserve a route. Build the exact search URL a
+    # person would land on, with the profile's titles and place already applied.
+    handoff = []
+    if report.get("handoff", True):
+        handoff = search_links(
+            query_titles or titles,
+            location,
+            int(round(radius_in_miles(radius_value, radius_unit))) if radius_value else search.get("radius_miles"),
+            limit_titles=int(report.get("handoff_titles") or 2),
+            country=search_country,
+        )
+
     cards = enrich_jobs(scored_jobs, config)
 
     if "pdf" in formats or "png" in formats:
+        # A national sweep returns thousands of postings. The PDF carries the
+        # strongest ones and the CSV and JSON keep every row, so the report stays
+        # readable without losing a posting. ``report_limit`` is the one number
+        # that decides the cap, and the PDF repeats it on its own page.
+        limit = report_limit(config)
+        pdf_cards, pdf_jobs = cards, scored_jobs
+        if limit > 0 and len(cards) > limit:
+            pdf_cards, pdf_jobs = cards[:limit], scored_jobs[:limit]
+            log_fn(
+                f"  * PDF shows the top {limit} of {len(cards)} roles; "
+                "the CSV and JSON list all of them."
+            )
         if report_style == "legacy":
-            total_pages = build_pdf(scored_jobs, pdf_file, name)
+            total_pages = build_pdf(pdf_jobs, pdf_file, name, total=len(cards))
         else:
-            total_pages = build_report(cards, pdf_file, config)
-        log_fn(f"  -> Building PDF: {total_pages} pages ({len(cards)} roles)")
+            total_pages = build_report(
+                pdf_cards,
+                pdf_file,
+                config,
+                skipped=skipped_sources,
+                handoff=handoff,
+                total=len(cards),
+            )
+        log_fn(f"  -> Building PDF: {total_pages} pages ({len(pdf_cards)} roles)")
         log_fn(f"  * PDF saved: {pdf_file}")
         generated_reports["pdf"] = os.path.realpath(pdf_file)
         _copy_to_destinations([pdf_file], report_destinations, "PDF", log_fn)
@@ -978,7 +1951,9 @@ def run_sweep_pipeline(
             log_fn(f"  [x] Could not build PNG: {e}")
 
     if "csv" in formats:
-        export_rows = cards if report_style != "legacy" else scored_jobs
+        # Every format reads the same ranked cards, so a row says the same thing
+        # whether it is opened in Excel or read by the MCP server.
+        export_rows = cards
         previous = load_previous(output_dir, profile_stem, exclude=csv_file) if job_tracking else None
         num_rows, num_cols = export_to_csv(
             export_rows, csv_file, tracking=job_tracking, previous=previous
@@ -994,10 +1969,12 @@ def run_sweep_pipeline(
         generated_reports["csv"] = os.path.realpath(csv_file)
 
     if "json" in formats:
-        export_rows = cards if report_style != "legacy" else scored_jobs
-        export_to_json(export_rows, json_file)
+        export_to_json(cards, json_file)
         log_fn(f"  * JSON saved: {json_file}")
         generated_reports["json"] = os.path.realpath(json_file)
+
+    for line in handoff_lines(handoff):
+        log_fn(line)
 
     top_role = scored_jobs[0] if scored_jobs else {}
     top_title = top_role.get("title", "Role")
@@ -1006,16 +1983,23 @@ def run_sweep_pipeline(
 
     log_fn("\n================================================================================")
     log_fn("Sweep Complete!")
+    log_fn(
+        f"  {discovered_total} discovered · {len(jobs)} new · "
+        f"{len(scored_jobs)} active · {expired_count} dead · "
+        f"{len(skipped_sources)} gaps"
+    )
     log_fn(f"  Active roles found: {len(scored_jobs)}")
     log_fn(f"  Top match: {top_title} at {top_company} ({top_score}%)")
     log_fn(f"  Reports saved to: {output_dir}")
     log_fn("================================================================================")
 
-    return {
+    return _finish({
         "status": "completed",
         "discovered_count": discovered_total,
         "new_count": len(jobs),
         "previously_seen_count": previously_seen_count,
+        "expired_count": expired_count,
+        "removed": removed_jobs,
         "history_scope": history_scope_key,
         "active_count": len(scored_jobs),
         "top_match": {
@@ -1032,7 +2016,9 @@ def run_sweep_pipeline(
         "profile_stem": profile_stem,
         "reports": generated_reports,
         "skipped_sources": skipped_sources,
-    }
+        "handoff": handoff,
+        "filtered": filter_summary,
+    }, log_fn)
 
 
 if __name__ == "__main__":

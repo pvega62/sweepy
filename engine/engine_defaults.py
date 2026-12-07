@@ -10,8 +10,18 @@ DEFAULT_JOBSPY_SITES = ["linkedin", "indeed", "glassdoor", "zip_recruiter"]
 DEFAULT_HIREHUNT_SOURCES = ["linkedin", "indeed", "naukri", "internshala", "shine"]
 DEFAULT_JOBDROP_SITES = ["linkedin", "indeed", "google", "glassdoor"]
 DEFAULT_OPENROLES_ATS = ["greenhouse", "lever", "ashby", "workday"]
-DEFAULT_APIFY_ACTOR = "curious_coder/linkedin-jobs-scraper"
+DEFAULT_SEED_LISTS_ENABLED = False
 DEFAULT_USER_AGENT = None
+
+# The free keyless feeds ship off. Measured 2026-12-01: a full sweep of all six
+# returned 542 postings and none matched a technical-writer or warehouse title.
+# A profile turns them on by naming the feeds it wants.
+DEFAULT_FREE_API_PROVIDERS = []
+
+# Keyed aggregators (Adzuna, Jooble, USAJobs, Findwork) stay off too. Each one
+# reads its key from an environment variable, never from a profile, so a shared
+# profile never carries a secret. No key set means the engine never starts.
+DEFAULT_KEYED_API_PROVIDERS = []
 
 DEFAULT_CACHE = {"enabled": True, "ttl_seconds": 3600, "path": None}
 DEFAULT_HISTORY = {
@@ -25,8 +35,20 @@ DEFAULT_ORCHESTRATOR = {
     "circuit_breaker": {"failure_threshold": 5, "cooldown_seconds": 30},
 }
 
-ENGINE_ORDER = ["jobspy", "ats", "hirehunt", "openroles", "jobdrop", "apify"]
-NATIVE_SOURCES = ("greenhouse", "ashby", "lever", "workable")
+# No paid engine belongs in this list. Apify used to sit at the end and only
+# read LinkedIn, which JobSpy already reads without a key or an account.
+ENGINE_ORDER = ["jobspy", "ats", "free_api", "keyed_api", "hirehunt", "openroles", "jobdrop"]
+NATIVE_SOURCES = (
+    "greenhouse",
+    "ashby",
+    "lever",
+    "workable",
+    "smartrecruiters",
+    "recruitee",
+    "personio",
+    "rippling",
+    "workday",
+)
 
 
 def jobspy_sites(config) -> list:

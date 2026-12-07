@@ -15,6 +15,10 @@ from engine.sweep_config import normalize_sources
 def test_every_tool_declares_complete_behavior_annotations():
     expected = {
         "create_profile": (False, True, True, False),
+        "engine_catalog": (True, False, True, False),
+        "configure_engines": (False, True, True, False),
+        "profile_interview_questions": (True, False, True, False),
+        "create_profile_from_interview": (False, True, True, False),
         "set_portfolio": (False, True, True, False),
         "run_sweep": (False, True, False, True),
         "get_sweep_status": (False, False, True, False),
@@ -55,6 +59,15 @@ def test_create_profile_exposes_current_engine_settings():
         "cache_config",
         "orchestrator_config",
         "history_config",
+        "boards",
+        "engines",
+        "locale_sites",
+        "custom_platforms",
+        "export_formats",
+        "output_dir",
+        "timezone",
+        "report_config",
+        "debug",
     } <= set(properties)
 
 
@@ -65,6 +78,8 @@ def reset_session(monkeypatch):
     monkeypatch.setattr(server, "_session_dir", None)
     monkeypatch.setattr(server, "_session_stem", None)
     monkeypatch.setattr(server, "_session_playbook", "")
+    monkeypatch.setattr(server, "_session_skipped", [])
+    monkeypatch.setattr(server, "_session_notes", [])
     monkeypatch.setattr(server, "_SWEEP_JOBS", {})
     monkeypatch.setattr(server, "_last_history", {"scope": None, "config": {}})
     monkeypatch.setattr(server, "enable_debug_logging", lambda: "test-debug.log")
@@ -179,7 +194,7 @@ def test_create_profile_success(tmp_path, monkeypatch):
     assert data["status"] == "ok"
     assert data["enabled_engines"] == ["jobspy", "ats", "hirehunt", "jobdrop"]
     assert "openroles" in data["engines_not_enabled"]
-    assert "apify" in data["engines_not_enabled"]
+    assert "apify" not in data["engines_not_enabled"]
     assert os.path.exists(data["profile_path"])
     assert data["resume_configured"] is True
     assert data["resume_documents"][0]["path"] == os.path.realpath(str(pdf))
@@ -400,6 +415,45 @@ def test_get_results_excludes_export_files(tmp_path, monkeypatch):
     assert data["result_file"].endswith("foo_2026-01-01.json")
 
 
+def test_get_results_excludes_persisted_session_file(tmp_path, monkeypatch):
+    results = tmp_path / "results"
+    results.mkdir()
+    result_path = results / "foo_2026-01-01.json"
+    result_path.write_text(json.dumps([{"title": "Sweep result"}]))
+    (results / server._SESSION_FILENAME).write_text(
+        json.dumps({"jobs": [{"title": "Session card"}]})
+    )
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+
+    data = json.loads(server.get_results(results_dir="results"))
+
+    assert data["status"] == "ok"
+    assert data["result_file"] == str(result_path)
+    assert data["top_roles"][0]["title"] == "Sweep result"
+
+
+def test_get_results_defaults_to_the_active_session_profile(tmp_path, monkeypatch):
+    results = tmp_path / "results"
+    results.mkdir()
+    writer_result = results / "tech_writer_2026-01-01.json"
+    warehouse_result = results / "warehouse_ops_2026-01-02.json"
+    writer_result.write_text(json.dumps([{"title": "Writer role"}]))
+    warehouse_result.write_text(json.dumps([{"title": "Warehouse role"}]))
+    os.utime(writer_result, (1, 1))
+    os.utime(warehouse_result, (2, 2))
+    (results / server._SESSION_FILENAME).write_text(
+        json.dumps({"profile_stem": "tech_writer", "jobs": []})
+    )
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+
+    data = json.loads(server.get_results(results_dir="results"))
+
+    assert data["status"] == "ok"
+    assert data["profile_stem"] == "tech_writer"
+    assert data["result_file"] == str(writer_result)
+    assert data["top_roles"][0]["title"] == "Writer role"
+
+
 def test_get_results_clamps_limit(tmp_path, monkeypatch):
     results = tmp_path / "results"
     results.mkdir()
@@ -490,6 +544,107 @@ def test_export_report_generates_all_formats(monkeypatch, tmp_path):
     assert os.path.exists(data["generated"]["pdf"])
     assert os.path.exists(data["generated"]["csv"])
     assert os.path.exists(data["generated"]["json"])
+
+
+def test_export_report_renders_the_sweeps_own_profile(monkeypatch, tmp_path):
+    """The PDF took a bare name, so its masthead and cap ignored the profile."""
+    import pymupdf
+
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    (profiles / "foo.yaml").write_text(
+        "name: Priya Raman\n"
+        "search:\n  titles: [Technical Writer]\n"
+        "report:\n  max_cards: 1\n",
+        encoding="utf-8",
+    )
+    roles = [
+        {"title": "Technical Writer", "company": "A", "url": "https://example.com/a",
+         "match_score": 90, "match_value": 90, "rank": 1},
+        {"title": "Content Designer", "company": "B", "url": "https://example.com/b",
+         "match_score": 80, "match_value": 80, "rank": 2},
+    ]
+    src = tmp_path / "foo_2026-01-01-101010.json"
+    src.write_text(json.dumps(roles))
+
+    data = json.loads(server.export_report(json_source=str(src), formats=["pdf", "csv"]))
+
+    assert data["pdf_cards"] == 1
+    assert data["pdf_limit"] == 1
+    pdf = pymupdf.open(data["generated"]["pdf"])
+    text = "\n".join(page.get_text() for page in pdf)
+    pdf.close()
+    assert "Priya Raman" in text
+    assert "top 1 of 2 roles" in text
+
+
+def test_mcp_run_sweep_writes_matching_formats(tmp_path, monkeypatch, reset_session):
+    """The MCP sweep runs the same pipeline, so its three files agree.
+
+    The CLI and the MCP server both call ``run_sweep_pipeline``. This test holds the
+    MCP entry point to the same row order, cap, and cap statement.
+    """
+    import pymupdf
+
+    import swee
+
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    out_dir = tmp_path / "results"
+    profile_path = profiles / "mcp_demo.yaml"
+    profile_path.write_text(
+        "name: MCP Demo\n"
+        "search:\n  titles: [Warehouse Supervisor]\n  location: Newark, NJ\n"
+        "resume:\n  path: \"\"\n  must_have_skills: []\n  keywords_weight: 1.0\n"
+        "platforms:\n  greenhouse: true\n"
+        "report:\n  max_postings: 2\n  max_cards: 24\n"
+        f"export:\n  format: pdf,csv,json\n  output_dir: {out_dir}\n"
+        "history:\n  enabled: false\n",
+        encoding="utf-8",
+    )
+    jobs = [
+        {
+            "title": f"Warehouse Supervisor {index}",
+            "company": f"Employer {index}",
+            "location": "Newark, NJ",
+            "match_score": 90 - index,
+            "url": f"https://example.com/{index}",
+            "description": "2nd shift. Forklift and WMS experience required.",
+        }
+        for index in range(4)
+    ]
+    monkeypatch.setattr(swee, "discover_jobs", lambda *a, **k: (list(jobs), {"Greenhouse": 4}))
+    monkeypatch.setattr(swee, "discover_sources", lambda *a, **k: ([], {}))
+    monkeypatch.setattr(swee, "discover_engines", lambda *a, **k: ([], {}))
+    monkeypatch.setattr(swee, "filter_valid_jobs", lambda *a, **k: (list(jobs), 0))
+    monkeypatch.setattr(swee, "score_jobs", lambda rows, *a, **k: (rows, ["forklift"]))
+    monkeypatch.setattr(swee, "backfill_descriptions", lambda *a, **k: 0)
+
+    data = json.loads(
+        asyncio.run(server.run_sweep(profile_path=str(profile_path), wait_seconds=60))
+    )
+
+    assert data["status"] == "ok"
+    reports = data["reports"]
+    assert set(reports) == {"pdf", "csv", "json"}
+    with open(reports["csv"], encoding="utf-8", newline="") as handle:
+        csv_rows = list(csv.DictReader(handle))
+    with open(reports["json"], encoding="utf-8") as handle:
+        json_rows = json.load(handle)
+    assert len(csv_rows) == len(json_rows) == 4
+    assert [row["rank"] for row in csv_rows] == ["1", "2", "3", "4"]
+    for csv_row, json_row in zip(csv_rows, json_rows):
+        assert csv_row["title"] == json_row["title"]
+        assert int(csv_row["match_value"]) == int(json_row["match_value"])
+        assert csv_row["url"] == json_row["url"]
+    pdf = pymupdf.open(reports["pdf"])
+    text = "\n".join(page.get_text() for page in pdf)
+    pdf.close()
+    assert "Employer 1" in text
+    assert "Employer 2" not in text
+    assert "top 2 of 4 roles" in text
 
 
 def test_export_report_generates_png(monkeypatch, tmp_path):
@@ -595,6 +750,79 @@ def test_run_sweep_defaults_skipped_sources_to_empty(tmp_path, monkeypatch, rese
     )
     data = json.loads(asyncio.run(server.run_sweep(ctx=None)))
     assert data["skipped_sources"] == []
+
+
+def test_run_sweep_carries_the_closing_notes(tmp_path, monkeypatch, reset_session):
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    notes = [
+        "2 source(s) returned nothing: jobdrop, hirehunt",
+        "Log: logs/sweep.log",
+    ]
+    monkeypatch.setattr(
+        server,
+        "run_sweep_pipeline",
+        lambda **kwargs: {
+            "status": "completed",
+            "cards": [_card()],
+            "reports": {},
+            "output_dir": str(tmp_path),
+            "notes": notes,
+            "log_hint": "Log: logs/sweep.log",
+        },
+    )
+
+    data = json.loads(asyncio.run(server.run_sweep(ctx=None)))
+
+    assert data["notes"] == notes
+    assert data["log_hint"] == "Log: logs/sweep.log"
+
+
+def test_get_jobs_repeats_the_notes_after_a_session_reload(
+    tmp_path, monkeypatch, reset_session
+):
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    notes = ["No postings matched; widen the radius, titles, or location."]
+    monkeypatch.setattr(
+        server,
+        "run_sweep_pipeline",
+        lambda **kwargs: {
+            "status": "completed",
+            "cards": [_card()],
+            "reports": {},
+            "output_dir": str(tmp_path),
+            "notes": notes,
+        },
+    )
+    asyncio.run(server.run_sweep(ctx=None))
+
+    # A new process holds no cards, so get_jobs reads report_session.json.
+    monkeypatch.setattr(server, "_session", server.SweepSession())
+    monkeypatch.setattr(server, "_session_notes", [])
+
+    data = json.loads(server.get_jobs(results_dir=str(tmp_path)))
+
+    assert data["notes"] == notes
+
+
+def test_get_jobs_rejects_a_profile_that_does_not_match_the_saved_session(
+    tmp_path, monkeypatch, reset_session
+):
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    (tmp_path / server._SESSION_FILENAME).write_text(
+        json.dumps(
+            {
+                "profile_stem": "tech_writer",
+                "jobs": [_card()],
+            }
+        )
+    )
+
+    data = json.loads(
+        server.get_jobs(profile_stem="warehouse_ops", results_dir=str(tmp_path))
+    )
+
+    assert data["status"] == "error"
+    assert "does not match the persisted session profile" in data["message"]
 
 
 def test_run_sweep_forwards_deduplicate_option(monkeypatch, tmp_path, reset_session):
@@ -865,16 +1093,28 @@ def test_run_sweep_progress_reaches_the_client(tmp_path, monkeypatch, reset_sess
     assert calls[-1][2] == "step 5"
 
 
+def test_a_pipeline_that_returns_a_non_dict_fails_the_job(tmp_path, monkeypatch, reset_session):
+    """A loose return value must fail loudly, not crash the payload with AttributeError."""
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    monkeypatch.setattr(server, "run_sweep_pipeline", lambda **kwargs: True)
+
+    started = json.loads(asyncio.run(server.run_sweep(ctx=None, wait_seconds=10)))
+
+    assert started["status"] == "error"
+    assert "bool" in started["message"]
+    assert "result dict" in started["message"]
+
+
 def test_get_jobs_flags_a_running_sweep(tmp_path, monkeypatch, reset_session):
     """Cards from the previous sweep must not look current while one is in flight."""
     monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
     server._session.upsert(_card())
     release = threading.Event()
-    monkeypatch.setattr(
-        server,
-        "run_sweep_pipeline",
-        lambda **kwargs: release.wait(5) or {"status": "completed", "cards": []},
-    )
+    def pipeline(**kwargs):
+        release.wait(5)
+        return {"status": "completed", "cards": []}
+
+    monkeypatch.setattr(server, "run_sweep_pipeline", pipeline)
 
     started = json.loads(asyncio.run(server.run_sweep(ctx=None, wait_seconds=0)))
     assert started["sweep_status"] == "running"
@@ -1389,6 +1629,10 @@ def test_render_report_gates_only_the_cards_it_prints(tmp_path, monkeypatch, res
 
     assert data["status"] == "ok"
     assert data["pages"] == 1
+    # The session holds two cards; the PDF prints one, and the payload says so.
+    assert data["card_count"] == 2
+    assert data["pdf_cards"] == 1
+    assert data["pdf_limit"] == 1
 
 
 def test_render_report_allows_unassessed_cards_in_keyword_mode(tmp_path, monkeypatch, reset_session):

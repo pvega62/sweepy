@@ -1,0 +1,146 @@
+# 43 — Office and Administrative Support
+# The largest white-collar hiring group in the country, and almost none of it
+# appears under a tech writer's titles.
+sector: "43"
+name: Office and Administrative Support
+soc_group: "43-0000"
+coverage: high
+
+titles:
+  - administrative assistant
+  - executive assistant
+  - office manager
+  - receptionist
+  - data entry clerk
+  - medical secretary
+  - payroll clerk
+  - records clerk
+
+aliases:
+  "administrative assistant":
+    - admin assistant
+    - administrative coordinator
+    - administrative specialist
+    - administrative associate
+    - office coordinator
+    - office assistant
+    - clerical assistant
+    - secretary
+  "executive assistant":
+    - executive administrative assistant
+    - executive secretary
+    - senior administrative assistant
+    - c-suite assistant
+  "office manager":
+    - office administrator
+    - office coordinator
+    - office supervisor
+    - front office manager
+    - practice manager
+  "receptionist":
+    - front desk receptionist
+    - front desk associate
+    - medical receptionist
+    - dental receptionist
+    - lobby attendant
+  "data entry clerk":
+    - data entry specialist
+    - data entry associate
+    - data entry operator
+    - order entry clerk
+    - records clerk
+  "medical secretary":
+    - medical administrative assistant
+    - medical office assistant
+    - patient coordinator
+    - scheduler
+  "payroll clerk":
+    - payroll specialist
+    - payroll coordinator
+    - payroll administrator
+    - accounts payable clerk
+  "records clerk":
+    - records specialist
+    - file clerk
+    - document clerk
+    - health information clerk
+
+# Local titles. `personal assistant` is the British word for an executive
+# assistant, and `digitador` is what a Latin American board prints for data entry.
+locales:
+  en-GB:
+    search:
+      "administrative assistant": [admin assistant]
+      "executive assistant": [personal assistant]
+  es:
+    search:
+      "administrative assistant": [asistente administrativo]
+      "receptionist": [recepcionista]
+      "executive assistant": [asistente ejecutivo]
+      "data entry clerk": [digitador]
+    match:
+      "office manager": [gerente de oficina]
+      "payroll clerk": [analista de nómina]
+  fr:
+    search:
+      "administrative assistant": [assistant administratif]
+      "receptionist": [hôte d'accueil, standardiste]
+      "executive assistant": [assistant de direction]
+    match:
+      "office manager": [responsable administratif]
+  de:
+    search:
+      "administrative assistant": [Bürokaufmann, Sachbearbeiter]
+      "receptionist": [Empfangsmitarbeiter]
+      "executive assistant": [Assistenz der Geschäftsführung]
+    match:
+      "office manager": [Büroleiter]
+  pt:
+    search:
+      "administrative assistant": [assistente administrativo]
+      "receptionist": [recepcionista]
+      "executive assistant": [secretária executiva]
+    match:
+      "office manager": [gerente administrativo]
+  sv:
+    search:
+      "administrative assistant": [administrativ assistent, administratör]
+      "receptionist": [receptionist]
+      "executive assistant": [vd-assistent]
+    match:
+      "office manager": [kontorschef]
+  nl:
+    search:
+      "administrative assistant": [administratief medewerker]
+      "receptionist": [receptionist]
+      "executive assistant": [directiesecretaresse]
+    match:
+      "office manager": [officemanager]
+
+exclude_titles:
+  - sales associate
+  - account executive
+  - registered nurse
+  - software engineer
+  - warehouse associate
+  - delivery driver
+
+credentials:
+  common:
+    - Microsoft Office
+    - Excel
+    - bilingual Spanish
+    - medical terminology
+    - HIPAA
+    - typing speed
+
+shifts:
+  - 1st shift
+  - part-time
+  - full-time
+  - hybrid
+
+notes: >
+  Broad and reliably published. Expect the highest posting volume of any
+  sector, and expect "assistant" and "coordinator" to need the alias lists to
+  read correctly.

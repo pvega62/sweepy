@@ -1,0 +1,88 @@
+# 19 — Life, Physical, and Social Science
+sector: "19"
+name: Life, Physical, and Social Science
+soc_group: "19-0000"
+coverage: medium
+
+titles:
+  - research associate
+  - laboratory technician
+  - chemist
+  - biologist
+  - microbiologist
+  - environmental scientist
+  - geologist
+  - clinical research associate
+  - quality control analyst
+
+aliases:
+  "research associate":
+    - research assistant
+    - research technician
+    - research scientist
+    - associate scientist
+    - lab research associate
+  "laboratory technician":
+    - lab technician
+    - lab tech
+    - laboratory assistant
+    - analytical technician
+    - specimen processor
+  "chemist":
+    - analytical chemist
+    - formulation chemist
+    - qc chemist
+    - research chemist
+    - organic chemist
+  "biologist":
+    - research biologist
+    - molecular biologist
+    - cell biologist
+    - biologist technician
+  "microbiologist":
+    - microbiology technician
+    - microbiology analyst
+    - clinical microbiologist
+  "environmental scientist":
+    - environmental specialist
+    - environmental analyst
+    - environmental consultant
+    - environmental compliance specialist
+  "geologist":
+    - geoscientist
+    - hydrogeologist
+    - field geologist
+    - geological technician
+  "clinical research associate":
+    - cra
+    - clinical research coordinator
+    - clinical trial associate
+    - clinical data coordinator
+  "quality control analyst":
+    - qc analyst
+    - quality control technician
+    - quality assurance analyst
+    - stability analyst
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - data scientist
+
+credentials:
+  common:
+    - GLP
+    - GMP
+    - HPLC
+    - PCR
+    - OSHA 40
+    - security clearance
+
+shifts:
+  - 1st shift
+  - 2nd shift
+  - weekend
+
+notes: >
+  Pharma and contract research organizations publish well; academic labs and
+  most government science work do not. Expect the private half of this group.

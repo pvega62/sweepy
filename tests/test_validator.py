@@ -1,4 +1,6 @@
 import logging
+import threading
+import time
 from unittest.mock import patch
 
 import pytest
@@ -134,3 +136,42 @@ def test_definitely_gone_statuses_are_dead(status):
         valid, expired = validator.filter_valid_jobs([job])
     assert expired == 1
     assert valid == []
+
+
+def _peak_concurrency(monkeypatch, url_for, count=12, delay=0.05):
+    active = {"now": 0, "peak": 0}
+    lock = threading.Lock()
+
+    def slow_classify(url):
+        with lock:
+            active["now"] += 1
+            active["peak"] = max(active["peak"], active["now"])
+        time.sleep(delay)
+        with lock:
+            active["now"] -= 1
+        return "valid", "HTTP 200"
+
+    monkeypatch.setattr(validator, "_classify", slow_classify)
+    jobs = [{"url": url_for(i), "title": "T"} for i in range(count)]
+    valid, expired = validator.filter_valid_jobs(jobs)
+    assert expired == 0
+    assert len(valid) == count
+    return active["peak"]
+
+
+def test_validator_pool_is_wide_enough_for_a_national_sweep():
+    assert validator._MAX_WORKERS == 24
+
+
+def test_linkedin_checks_stay_under_the_domain_cap(monkeypatch):
+    peak = _peak_concurrency(
+        monkeypatch, lambda i: f"https://www.linkedin.com/jobs/view/{i}"
+    )
+
+    assert peak <= validator._DOMAIN_CAPS["linkedin.com"]
+
+
+def test_uncapped_hosts_use_the_whole_pool(monkeypatch):
+    peak = _peak_concurrency(monkeypatch, lambda i: f"https://boards.example.com/{i}")
+
+    assert peak > validator._DOMAIN_CAPS["linkedin.com"]

@@ -11,6 +11,11 @@ from engine.tracking import TRACKING_COLUMNS, backfill
 
 PNG_DPI = 200
 
+# Where a card landed in a rendered PDF. These are layout facts, not posting
+# facts: the renderer writes them onto the cards it drew, so exporting them
+# left the JSON describing only its first page and the CSV describing none.
+LAYOUT_FIELDS = ("page", "page_theme")
+
 EXPORT_COLUMNS = [
     'rank',
     'match_value',
@@ -58,10 +63,9 @@ def export_to_csv(
 
     ``tracking`` appends the job-tracking columns after ``description``, and
     ``previous`` fills them with values from earlier exports of the same profile.
+    A sweep that found nothing still writes the header row, so every requested
+    format exists whatever the result: a missing CSV read as a broken export.
     """
-    if not jobs:
-        return 0, 0
-
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     
     rows = []
@@ -93,11 +97,19 @@ def export_to_csv(
     return len(df), len(df.columns)
 
 def export_to_json(jobs: List[Dict], output_path: str):
-    if not jobs:
-        return
+    """Write the roles as a JSON array.
+
+    Every row carries the same keys: the layout fields are dropped, and an empty
+    sweep writes ``[]``. The CSV draws its columns from ``EXPORT_COLUMNS``, so the
+    two files describe the same row shape in the same order.
+    """
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    rows = [
+        {key: value for key, value in dict(job).items() if key not in LAYOUT_FIELDS}
+        for job in jobs
+    ]
     with open(output_path, 'w', encoding='utf-8') as f:
-        json.dump(jobs, f, indent=2, ensure_ascii=False)
+        json.dump(rows, f, indent=2, ensure_ascii=False)
 
 def export_to_png(pdf_path: str, output_stem: str, dpi: int = PNG_DPI) -> List[str]:
     """Rasterize each page of a report PDF into a PNG image.

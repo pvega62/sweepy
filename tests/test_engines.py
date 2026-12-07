@@ -128,7 +128,8 @@ def test_extras_install_compatible_engines_in_one_resolution():
     combined = " ".join(extras["all-engines"]).lower()
     assert "hirehunt" in combined
     assert "openroles" in combined
-    assert "apify-client" in combined
+    assert "apify" not in combined, "no paid engine belongs in a free tool"
+    assert "apify" not in extras
     assert "jobdrop" not in combined
     assert "jobdrop" not in extras, "a jobdrop extra cannot resolve with the core deps"
 
@@ -249,7 +250,7 @@ def test_missing_engines_lists_only_absent(monkeypatch):
     monkeypatch.setattr(
         engines.importlib.util, "find_spec", lambda name: object() if name == "jobdrop" else None
     )
-    assert engines.missing_engines() == ["jobspy", "hirehunt", "openroles", "apify"]
+    assert engines.missing_engines() == ["jobspy", "hirehunt", "openroles"]
 
 
 def test_installed_engines_can_exclude_core(monkeypatch):

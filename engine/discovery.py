@@ -10,6 +10,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
+from engine import countries as _registry
 from engine.adapters import ADAPTERS
 from engine.cache import ResultCache, cache_key
 from engine.circuit_breaker import CircuitBreaker
@@ -18,18 +19,39 @@ from engine.normalize import normalize_all
 from engine.resolve import is_search_url, resolve_posting_url
 from engine.salary import annual_max_amount, extract_pay
 from engine.sources import (
+    LOCALE_SITES,
+    computrabajo_base_url,
     fetch_ashby_org,
     fetch_builtin,
+    fetch_computrabajo,
     fetch_greenhouse_board,
     fetch_lever_company,
+    fetch_locale_site,
+    fetch_personio_tenant,
+    fetch_recruitee_tenant,
+    fetch_rippling_slug,
+    fetch_smartrecruiters_slug,
     fetch_workable_slug,
+    fetch_workday_board,
     load_ashby_orgs,
     load_builtin_categories,
     load_greenhouse_boards,
     load_lever_companies,
+    load_personio_tenants,
+    load_recruitee_tenants,
+    load_rippling_slugs,
+    load_smartrecruiters_slugs,
     load_workable_slugs,
+    load_workday_boards,
+    locale_city_hint,
+    locale_serves_place,
+    locale_sites_for,
+    merge_harvested,
+    searches_head_word,
+    site_aliases,
 )
 from engine.sources._common import title_matches
+from engine.sources.computrabajo import city_from as computrabajo_city
 from engine.sweep_config import normalize_sources
 
 log = logging.getLogger("sweepy.engine.discovery")
@@ -72,6 +94,14 @@ def classify_platform(url: str, default_site: str, custom_platforms: Optional[Li
         return "Lever"
     if "workable.com" in url_lower:
         return "Workable"
+    if "smartrecruiters.com" in url_lower:
+        return "SmartRecruiters"
+    if "recruitee.com" in url_lower:
+        return "Recruitee"
+    if "personio." in url_lower:
+        return "Personio"
+    if "rippling.com" in url_lower:
+        return "Rippling"
 
     site_clean = default_site.title() if default_site else "Aggregator"
     return site_clean
@@ -82,27 +112,41 @@ def classify_platform(url: str, default_site: str, custom_platforms: Optional[Li
 # ---------------------------------------------------------------------------
 
 
+def _scrape_and_drain(adapter, query, config, sink: List[dict]):
+    """Run one engine and collect any partial failures it recorded.
+
+    Draining happens in the worker thread because adapters keep their issue log
+    per thread. The sink is shared so issues survive an exception.
+    """
+    try:
+        return adapter.scrape(query, config)
+    finally:
+        for issue in adapter.drain_issues():
+            sink.append(issue)
+
+
 async def _run_one(adapter, query, config, timeout, pool, semaphore, circuit):
     if circuit.is_open(adapter.name):
-        log.warning("Skipping %s: circuit open after repeated failures", adapter.name)
-        return adapter.name, None, "circuit_open"
+        log.debug("Skipping %s: circuit open after repeated failures", adapter.name)
+        return adapter.name, None, "circuit_open", []
 
+    issues: List[dict] = []
     loop = asyncio.get_running_loop()
     try:
         async with semaphore:
-            future = loop.run_in_executor(pool, adapter.scrape, query, config)
+            future = loop.run_in_executor(pool, _scrape_and_drain, adapter, query, config, issues)
             raw = await (asyncio.wait_for(future, timeout) if timeout else future)
         circuit.record_success(adapter.name)
-        return adapter.name, adapter.normalize(raw, query), None
+        return adapter.name, adapter.normalize(raw, query), None, issues
     except asyncio.TimeoutError:
         circuit.record_failure(adapter.name)
-        log.warning("Source %s timed out after %ss", adapter.name, timeout)
-        return adapter.name, None, "timeout"
+        log.debug("Source %s timed out after %ss", adapter.name, timeout)
+        return adapter.name, None, "timeout", issues
     except Exception as exc:  # failure isolation: one engine never kills the run
         circuit.record_failure(adapter.name)
-        log.warning("Source %s failed: %s", adapter.name, exc)
+        log.debug("Source %s failed: %s", adapter.name, exc)
         log.debug("Source %s traceback", adapter.name, exc_info=True)
-        return adapter.name, None, str(exc)
+        return adapter.name, None, str(exc), issues
 
 
 async def scrape_all(
@@ -178,14 +222,26 @@ async def scrape_all(
     clean = []
     for result in results:
         if isinstance(result, BaseException):
-            log.warning("Source task failed: %s", result)
+            log.debug("Source task failed: %s", result)
             skipped.append({"name": "unknown", "reason": str(result)})
             continue
-        name, frame, error = result
+        name, frame, error, issues = result
         if error:
             skipped.append({"name": name, "reason": error})
+        # A board that failed inside a multi-board engine is its own skip entry,
+        # so a partly refused engine never reads as full coverage. Native sources
+        # report an already-qualified target ("greenhouse:flexport"); aggregators
+        # report a bare site name, which needs the engine prefix.
+        for issue in issues:
+            target = str(issue.get("target") or "unknown")
+            skipped.append(
+                {
+                    "name": target if ":" in target else f"{name}:{target}",
+                    "reason": issue.get("reason", "failed"),
+                }
+            )
         if frame is not None:
-            clean.append(result)
+            clean.append((name, frame, error))
 
     frame = normalize_all(clean, deduplicate=deduplicate)
     if use_cache and cache is not None and key and clean:
@@ -272,6 +328,30 @@ def _platform_disabled(platform: str, platforms: dict, custom_platforms: List[di
     return False
 
 
+def _below_salary_floor(
+    min_salary: float,
+    max_amount: float,
+    salary_period: str,
+    currency: str,
+    target_currency: str,
+) -> bool:
+    """True only when a posting is provably under the profile's floor.
+
+    Sixty thousand is a different number in pounds and in dollars, and Sweepy
+    ships no exchange rates: a bundled rate goes stale and then silently drops
+    real jobs. So a posting in another currency always stays. The country gate
+    removes a foreign posting a moment later, and the report keeps a job the
+    profile cannot price instead of hiding it.
+    """
+    if min_salary <= 0 or max_amount <= 0:
+        return False
+    have = str(currency or "").strip().upper()
+    want = str(target_currency or "").strip().upper()
+    if want and have and have != want:
+        return False
+    return annual_max_amount(max_amount, salary_period) < min_salary
+
+
 def _frame_to_jobs(
     frame: Optional[pd.DataFrame],
     *,
@@ -284,6 +364,7 @@ def _frame_to_jobs(
     min_salary: int = 0,
     filter_titles: bool = False,
     salary_from_description: bool = True,
+    currency: str = "",
 ) -> List[dict]:
     """Convert a normalized frame into Sweepy's job dictionaries and apply filters."""
     if frame is None or frame.empty:
@@ -291,6 +372,7 @@ def _frame_to_jobs(
 
     platforms = platforms or {}
     custom_platforms = custom_platforms or []
+    target_currency = str(currency or "").strip().upper()
     jobs: List[dict] = []
     for record in frame.to_dict("records"):
         url = str(_first(record, "url", "job_url", "apply_url") or "").strip()
@@ -334,7 +416,7 @@ def _frame_to_jobs(
                 max_amount = pay["max_amount"]
                 currency = pay["currency"]
                 salary_period = pay["period"]
-        if min_salary > 0 and max_amount > 0 and annual_max_amount(max_amount, salary_period) < min_salary:
+        if _below_salary_floor(min_salary, max_amount, salary_period, currency, target_currency):
             continue
 
         remote = _as_bool(_first(record, "remote", "is_remote"))
@@ -399,15 +481,54 @@ def dedupe_jobs(jobs: List[dict], *, enabled: bool = True) -> List[dict]:
     return unique
 
 
+def _board_reason(exc) -> str:
+    """Turn a board failure into a stable, readable reason.
+
+    A caller may pass a plain sentence instead of an exception when the board
+    was never contacted at all, such as a country with no verified seed.
+    """
+    if isinstance(exc, str):
+        return exc.strip()[:160]
+    text = str(exc)
+    if "404" in text or "not found" in text.lower():
+        return "board not found (404)"
+    if "403" in text or "429" in text:
+        return "board refused the request"
+    if "timed out" in text.lower() or "timeout" in text.lower():
+        return "board timed out"
+    return text[:120] or exc.__class__.__name__
+
+
+def _report_board(report, target: str, exc: Exception) -> None:
+    """Hand one failed board to the caller, never letting the handoff fail."""
+    if report is None:
+        return
+    try:
+        report(target, _board_reason(exc))
+    except Exception:
+        log.debug("Board report callback failed for %s", target, exc_info=True)
+
+
 def _record_skips(skipped: Optional[List[dict]], skips: List[dict]) -> None:
+    """Merge one engine pass into the sweep-wide skip list, counting repeats.
+
+    A board refused on all sixteen title queries is one problem, not sixteen
+    lines, so repeats bump ``count`` instead of appending duplicates.
+    """
     if skipped is None:
         return
-    seen = {(entry.get("name"), entry.get("reason")) for entry in skipped}
+    index = {
+        (entry.get("name"), entry.get("reason")): entry for entry in skipped
+    }
     for entry in skips:
         key = (entry.get("name"), entry.get("reason"))
-        if key not in seen:
-            skipped.append(entry)
-            seen.add(key)
+        existing = index.get(key)
+        if existing is not None:
+            existing["count"] = int(existing.get("count", 1)) + int(entry.get("count", 1))
+            continue
+        recorded = dict(entry)
+        skipped.append(recorded)
+        index[key] = recorded
 
 
 # ---------------------------------------------------------------------------
@@ -434,12 +555,19 @@ def discover_jobs(
     skipped: Optional[List[dict]] = None,
     salary_from_description: bool = True,
     filter_titles: bool = False,
+    distance_miles: Optional[int] = None,
+    query_titles: Optional[List[str]] = None,
+    country: str = "",
 ) -> Tuple[List[Dict], Dict[str, int]]:
     """Scrape JobSpy boards per title through the adapter orchestrator.
 
     Board queries are fuzzy: a search for "Documentation Engineer" also returns plain
     software engineers. Pass ``filter_titles`` to keep only postings whose title contains
     one of the searched titles, which is what the ATS and engine readers already do.
+
+    ``country`` routes the query to that country's Indeed site. A country with no
+    Indeed route drops Indeed, Glassdoor, and ZipRecruiter instead of asking the
+    American site for jobs in Laos and reporting an empty list as a result.
     """
     if platforms is None:
         platforms = {"greenhouse": True, "ashby": True, "lever": True, "workable": True, "aggregators": False}
@@ -453,6 +581,7 @@ def discover_jobs(
         "Ashby": 0,
         "Lever": 0,
         "Workable": 0,
+        "SmartRecruiters": 0,
     }
     if platforms.get("aggregators", False):
         platform_counts["Aggregators"] = 0
@@ -470,22 +599,56 @@ def discover_jobs(
     config = dict(runtime["engines"]["jobspy"])
     if sites:
         filtered = [site for site in sites if site in _DEFAULT_JOBSPY_SITES]
-        config["sites"] = filtered or _DEFAULT_JOBSPY_SITES
+        config["sites"] = filtered
 
     cache = cache if cache is not None else build_cache(runtime)
     circuit = circuit or build_circuit(runtime)
     frames = []
 
-    for idx, title in enumerate(titles):
+    # ``titles`` is what counts as a match and can be wide, because a sector
+    # carries every alias for its titles. ``query_titles`` is what actually
+    # becomes a request, so it stays small: one call per title per location.
+    queries = list(query_titles or titles)
+
+    route = _registry.indeed_route(country)
+    currency = _registry.currency(country)
+    country_sites = _sites_for_country(config["sites"], country, route)
+    excluded_sites = [site for site in config["sites"] if site not in country_sites]
+    for site in excluded_sites:
+        if site == "indeed" and not route and country:
+            reason = (
+                f"Indeed publishes no site for {_registry.country_name(country) or country}; "
+                "querying it would return jobs from another country"
+            )
+        elif site in _registry.US_ONLY_SITES and country not in ("US", "CA"):
+            reason = f"{site} serves only the United States and Canada"
+        else:
+            reason = f"{site} has no compatible route for this search"
+        _record_skips(
+            skipped,
+            [
+                {
+                    "name": f"jobspy:{site}",
+                    "reason": reason,
+                    "count": 1,
+                }
+            ],
+        )
+    if not country_sites:
+        return [], platform_counts
+
+    for idx, title in enumerate(queries):
         query = {
             "keywords": title,
             "location": location,
             "limit": results_wanted,
             "remote_only": remote_only,
             "hours_old": 72,
-            "country_indeed": "usa",
-            "sites": config["sites"],
+            "country_indeed": route or "usa",
+            "sites": country_sites,
         }
+        if distance_miles:
+            query["distance"] = int(distance_miles)
         try:
             frame, skips = scrape_all_sync(
                 query,
@@ -499,10 +662,10 @@ def discover_jobs(
             frames.append(frame)
             _record_skips(skipped, skips)
         except Exception as exc:
-            log.warning("Discovery failed for %r: %s", title, exc)
+            log.debug("Discovery failed for %r: %s", title, exc)
         finally:
             if progress is not None:
-                progress(idx + 1, len(titles), f"Discovering roles: {title}")
+                progress(idx + 1, len(queries), f"Discovering roles: {title}")
 
     merged = pd.concat(frames, ignore_index=True) if frames else None
     jobs = dedupe_jobs(
@@ -517,6 +680,7 @@ def discover_jobs(
             salary_from_description=salary_from_description,
             filter_titles=filter_titles,
             titles=titles,
+            currency=currency,
         ),
         enabled=deduplicate,
     )
@@ -538,6 +702,23 @@ def discover_jobs(
 # ---------------------------------------------------------------------------
 
 
+def _sites_for_country(sites: List[str], country: str, route: str) -> List[str]:
+    """Drop the boards that publish nothing outside their own country.
+
+    LinkedIn carries listings worldwide, so it survives every country. Indeed
+    needs a route, and ZipRecruiter and Glassdoor answer nothing outside the
+    United States and Canada. Asking anyway costs requests and fills the log
+    with a failure that is not the user's fault.
+    """
+    code = str(country or "").strip().upper()
+    kept = list(sites)
+    if not route:
+        kept = [site for site in kept if site != "indeed"]
+    if code and code not in ("US", "CA"):
+        kept = [site for site in kept if site not in _registry.US_ONLY_SITES]
+    return kept
+
+
 def _matches_titles(title: str, titles: List[str]) -> bool:
     return title_matches(title, titles)
 
@@ -548,6 +729,7 @@ def _source_job_matches_filters(
     remote_only: bool,
     include_hybrid: bool,
     min_salary: int,
+    target_currency: str = "",
 ) -> bool:
     if not _matches_titles(str(job.get("title", "") or ""), titles):
         return False
@@ -557,9 +739,36 @@ def _source_job_matches_filters(
     if not include_hybrid and "hybrid" in workplace:
         return False
     max_amt = job.get("max_amount") or 0
-    if min_salary > 0 and max_amt > 0 and float(max_amt) < min_salary:
+    if _below_salary_floor(
+        min_salary,
+        float(max_amt or 0),
+        str(job.get("salary_period") or "year"),
+        str(job.get("currency") or ""),
+        target_currency,
+    ):
         return False
     return True
+
+
+def _load_country_seeds(loader, country: str, **kwargs) -> List[str]:
+    """Call a seed loader with ``country`` while keeping zero-arg test stubs working."""
+    try:
+        return loader(country=country, **kwargs)
+    except TypeError:
+        return loader(**kwargs)
+
+
+def _configured_or_seeded(
+    configured: Optional[List[str]],
+    loader,
+    platform: str,
+    country: str,
+    seed_lists_enabled: bool,
+) -> List[str]:
+    values = [str(value).strip() for value in (configured or []) if str(value).strip()]
+    if values or not seed_lists_enabled:
+        return values
+    return merge_harvested(_load_country_seeds(loader, country), platform, country)
 
 
 def _add_source_jobs(
@@ -570,9 +779,12 @@ def _add_source_jobs(
     remote_only: bool,
     include_hybrid: bool,
     min_salary: int,
+    target_currency: str = "",
 ) -> None:
     for job in jobs:
-        if not _source_job_matches_filters(job, titles, remote_only, include_hybrid, min_salary):
+        if not _source_job_matches_filters(
+            job, titles, remote_only, include_hybrid, min_salary, target_currency
+        ):
             continue
         all_jobs.append(job)
         plat = job.get("platform", "Direct")
@@ -588,50 +800,234 @@ def _discover_sources_core(
     min_salary: int = 0,
     platforms: Optional[Dict] = None,
     deduplicate: bool = True,
+    report=None,
+    country: str = "",
+    local_titles: Optional[List[str]] = None,
 ) -> Tuple[List[Dict], Dict[str, int]]:
     """Discover jobs from the deterministic (no-key) ATS sources.
 
-    Fetches Ashby, Workable, Greenhouse, Lever, and Built In NYC. Each
-    org/slug/board/company/category is fetched independently; a failure is logged
-    and skipped so one bad source never kills the sweep.
+    Fetches Ashby, Workable, SmartRecruiters, Recruitee, Personio, Rippling,
+    Greenhouse, Lever, Built In NYC, and Computrabajo. Each org/slug/board/
+    company/category is fetched independently; a failure is logged and skipped
+    so one bad source never kills the sweep.
 
-    Every source honors ``sources.<x>.enabled`` (default ``True``) and, where a
-    matching key exists, ``platforms.<x>`` (default ``True``). Built In NYC has no
-    ``platforms`` counterpart, so it gates on ``enabled`` only.
+    ``report`` receives ``(target, reason)`` for every board that failed, so a
+    dead board reaches the report instead of vanishing behind a healthy total.
+    Without it the failures stay in the log only.
+
+    ``local_titles`` are the words the profile's own market prints. Computrabajo
+    searches them before the English canonicals, because the board writes its
+    postings in Spanish and answers ``receptionist`` with nothing.
+
+    Employer seed lists stay off unless ``sources.seed_lists.enabled`` is true.
+    A source still reads boards named directly in its profile. Built In NYC,
+    Computrabajo, and locale boards use their own query or country gates.
     """
     sources_config = sources_config or {}
     titles = titles or []
     platforms = platforms or {}
+    seed_lists = sources_config.get("seed_lists") or {}
+    seed_lists_enabled = bool(seed_lists.get("enabled", False))
+    target_currency = _registry.currency(country)
     all_jobs: List[dict] = []
     counts: Dict[str, int] = {}
 
     ashby_cfg = sources_config.get("ashby", {}) or {}
     workable_cfg = sources_config.get("workable", {}) or {}
+    smartrecruiters_cfg = sources_config.get("smartrecruiters", {}) or {}
     greenhouse_cfg = sources_config.get("greenhouse", {}) or {}
     lever_cfg = sources_config.get("lever", {}) or {}
     builtin_cfg = sources_config.get("builtinnyc", {}) or {}
+    recruitee_cfg = sources_config.get("recruitee", {}) or {}
+    personio_cfg = sources_config.get("personio", {}) or {}
+    rippling_cfg = sources_config.get("rippling", {}) or {}
+    workday_cfg = sources_config.get("workday", {}) or {}
 
     if ashby_cfg.get("enabled", True) and platforms.get("ashby", True):
-        ashby_orgs = list(ashby_cfg.get("orgs") or []) or load_ashby_orgs()
+        ashby_orgs = _configured_or_seeded(
+            ashby_cfg.get("orgs"), load_ashby_orgs, "ashby", country, seed_lists_enabled
+        )
         for org in ashby_orgs:
             try:
                 jobs = fetch_ashby_org(org)
             except Exception as e:
-                log.warning("Ashby source %r failed: %s", org, e)
+                log.debug("Ashby source %r failed: %s", org, e)
+                _report_board(report, f"ashby:{org}", e)
                 continue
-            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary)
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
             if _REQUEST_DELAY:
                 time.sleep(_REQUEST_DELAY)
 
     if workable_cfg.get("enabled", True) and platforms.get("workable", True):
-        workable_slugs = list(workable_cfg.get("slugs") or []) or load_workable_slugs()
+        workable_slugs = _configured_or_seeded(
+            workable_cfg.get("slugs"), load_workable_slugs, "workable", country, seed_lists_enabled
+        )
         for slug in workable_slugs:
             try:
                 jobs = fetch_workable_slug(slug)
             except Exception as e:
-                log.warning("Workable source %r failed: %s", slug, e)
+                log.debug("Workable source %r failed: %s", slug, e)
+                _report_board(report, f"workable:{slug}", e)
                 continue
-            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary)
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
+            if _REQUEST_DELAY:
+                time.sleep(_REQUEST_DELAY)
+
+    if smartrecruiters_cfg.get("enabled", True) and platforms.get("smartrecruiters", True):
+        sr_slugs = _configured_or_seeded(
+            smartrecruiters_cfg.get("slugs"),
+            load_smartrecruiters_slugs,
+            "smartrecruiters",
+            country,
+            seed_lists_enabled,
+        )
+        sr_country = str(smartrecruiters_cfg.get("country") or "").strip()
+        sr_max_details = int(smartrecruiters_cfg.get("max_details", 40))
+        for slug in sr_slugs:
+            try:
+                jobs = fetch_smartrecruiters_slug(
+                    slug,
+                    titles=titles,
+                    country=sr_country,
+                    max_details=sr_max_details,
+                )
+            except Exception as e:
+                log.debug("SmartRecruiters source %r failed: %s", slug, e)
+                _report_board(report, f"smartrecruiters:{slug}", e)
+                continue
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
+            if _REQUEST_DELAY:
+                time.sleep(_REQUEST_DELAY)
+
+    if workday_cfg.get("enabled", True) and platforms.get("workday", True):
+        from engine.sources.workday import (
+            DEFAULT_DETAILS,
+            DEFAULT_PAGES,
+            DEFAULT_SEARCHES,
+            states_for_location,
+        )
+
+        # A board with thousands of postings answers with its newest 60. Filter
+        # the pages to the searcher's state first so those 60 are reachable jobs,
+        # not headquarters roles three time zones away.
+        states = list(workday_cfg.get("states") or []) or states_for_location(location)
+        seeded = load_workday_boards(country=country) if seed_lists_enabled else []
+        labels = {row["board"]: row["label"] for row in seeded if row.get("label")}
+        boards = [
+            str(board).strip() for board in (workday_cfg.get("boards") or []) if str(board).strip()
+        ]
+        if not boards and country and seed_lists_enabled and not seeded:
+            _report_board(
+                report,
+                "workday:seeds",
+                f"no verified Workday board for {_registry.country_name(country) or country} yet; "
+                "add one with tools/probe_workday_seeds.py",
+            )
+        if not boards and seeded:
+            # Seed mode: read the biggest boards first, capped so a long seed
+            # list never turns one sweep into a few hundred requests.
+            max_boards = int(workday_cfg.get("max_boards") or 40)
+            seeded = sorted(
+                seeded, key=lambda row: (-int(row.get("count") or 0), row["board"])
+            )
+            boards = [row["board"] for row in seeded][:max_boards]
+        pages = int(workday_cfg.get("pages") or DEFAULT_PAGES)
+        max_details = int(workday_cfg.get("max_details") or DEFAULT_DETAILS)
+        # A board bigger than the page budget answers with its newest postings.
+        # Ask for each title instead, which is one request per title and reaches
+        # a posting hundreds of rows down.
+        search = bool(workday_cfg.get("search", True))
+        max_searches = int(workday_cfg.get("max_searches") or DEFAULT_SEARCHES)
+        for board in boards:
+            try:
+                jobs = fetch_workday_board(
+                    board,
+                    titles=titles,
+                    pages=pages,
+                    label=labels.get(board)
+                    or str(board).split(".", 1)[0].replace("-", " ").title(),
+                    max_details=max_details,
+                    states=states,
+                    search=search,
+                    max_searches=max_searches,
+                )
+            except Exception as e:
+                log.debug("Workday source %r failed: %s", board, e)
+                _report_board(report, f"workday:{board}", e)
+                continue
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
+            if _REQUEST_DELAY:
+                time.sleep(_REQUEST_DELAY)
+
+    if recruitee_cfg.get("enabled", True) and platforms.get("recruitee", True):
+        tenants = _configured_or_seeded(
+            recruitee_cfg.get("tenants"),
+            load_recruitee_tenants,
+            "recruitee",
+            country,
+            seed_lists_enabled,
+        )
+        if not tenants and country and seed_lists_enabled:
+            log.info(
+                "Recruitee: no verified tenant for %s yet",
+                _registry.country_name(country) or country,
+            )
+        for tenant in tenants:
+            try:
+                jobs = fetch_recruitee_tenant(tenant, titles=titles)
+            except Exception as e:
+                log.debug("Recruitee source %r failed: %s", tenant, e)
+                _report_board(report, f"recruitee:{tenant}", e)
+                continue
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
+            if _REQUEST_DELAY:
+                time.sleep(_REQUEST_DELAY)
+
+    if personio_cfg.get("enabled", True) and platforms.get("personio", True):
+        tenants = _configured_or_seeded(
+            personio_cfg.get("tenants"),
+            load_personio_tenants,
+            "personio",
+            country,
+            seed_lists_enabled,
+        )
+        if not tenants and country and seed_lists_enabled:
+            log.info(
+                "Personio: no verified tenant for %s yet",
+                _registry.country_name(country) or country,
+            )
+        for tenant in tenants:
+            try:
+                jobs = fetch_personio_tenant(tenant, titles=titles)
+            except Exception as e:
+                log.debug("Personio source %r failed: %s", tenant, e)
+                _report_board(report, f"personio:{tenant}", e)
+                continue
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
+            if _REQUEST_DELAY:
+                time.sleep(_REQUEST_DELAY)
+
+    if rippling_cfg.get("enabled", True) and platforms.get("rippling", True):
+        slugs = _configured_or_seeded(
+            rippling_cfg.get("boards") or rippling_cfg.get("slugs"),
+            load_rippling_slugs,
+            "rippling",
+            country,
+            seed_lists_enabled,
+        )
+        if not slugs and country and seed_lists_enabled:
+            log.info(
+                "Rippling: no verified board for %s yet",
+                _registry.country_name(country) or country,
+            )
+        for slug in slugs:
+            try:
+                jobs = fetch_rippling_slug(slug, titles=titles)
+            except Exception as e:
+                log.debug("Rippling source %r failed: %s", slug, e)
+                _report_board(report, f"rippling:{slug}", e)
+                continue
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
             if _REQUEST_DELAY:
                 time.sleep(_REQUEST_DELAY)
 
@@ -648,7 +1044,13 @@ def _discover_sources_core(
                     greenhouse_boards.append(s)
                     seen_boards.add(s)
         elif not greenhouse_boards:
-            greenhouse_boards = load_greenhouse_boards()
+            greenhouse_boards = _configured_or_seeded(
+                None,
+                load_greenhouse_boards,
+                "greenhouse",
+                country,
+                seed_lists_enabled,
+            )
 
         concurrency = int(greenhouse_cfg.get("concurrency") or (20 if broad_mode else 1))
         if concurrency > 1 and len(greenhouse_boards) > 1:
@@ -668,6 +1070,7 @@ def _discover_sources_core(
                         # real failure still reaches the user without flooding the log.
                         log.debug("Greenhouse board %r failed/not found: %s", board, e)
                         failed.append(board)
+                        _report_board(report, f"greenhouse:{board}", e)
                         continue
                     _add_source_jobs(
                         jobs, all_jobs, counts, titles, remote_only, include_hybrid,
@@ -686,7 +1089,8 @@ def _discover_sources_core(
                 try:
                     jobs = fetch_greenhouse_board(board, titles=titles)
                 except Exception as e:
-                    log.warning("Greenhouse source %r failed: %s", board, e)
+                    log.debug("Greenhouse source %r failed: %s", board, e)
+                    _report_board(report, f"greenhouse:{board}", e)
                     continue
                 _add_source_jobs(
                     jobs, all_jobs, counts, titles, remote_only, include_hybrid,
@@ -696,29 +1100,216 @@ def _discover_sources_core(
                     time.sleep(_REQUEST_DELAY)
 
     if lever_cfg.get("enabled", True) and platforms.get("lever", True):
-        lever_companies = list(lever_cfg.get("companies") or []) or load_lever_companies()
+        lever_companies = _configured_or_seeded(
+            lever_cfg.get("companies"),
+            load_lever_companies,
+            "lever",
+            country,
+            seed_lists_enabled,
+        )
         for company in lever_companies:
             try:
                 jobs = fetch_lever_company(company, titles=titles)
             except Exception as e:
-                log.warning("Lever source %r failed: %s", company, e)
+                log.debug("Lever source %r failed: %s", company, e)
+                _report_board(report, f"lever:{company}", e)
                 continue
-            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary)
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
             if _REQUEST_DELAY:
                 time.sleep(_REQUEST_DELAY)
 
-    if builtin_cfg.get("enabled", True):
-        categories = list(builtin_cfg.get("categories") or []) or load_builtin_categories()
+    # Built In NYC reads New York. A profile outside the United States pays for
+    # those requests and can never keep what comes back.
+    if builtin_cfg.get("enabled", False) and str(country or "").strip().upper() in ("", "US"):
+        categories = list(builtin_cfg.get("categories") or [])
+        if not categories and seed_lists_enabled:
+            categories = load_builtin_categories()
+        if not categories:
+            log.info(
+                "Built In NYC: no categories configured; add sources.builtinnyc.categories "
+                "or enable sources.seed_lists.enabled."
+            )
         detail_pages = bool(builtin_cfg.get("detail_pages", False))
         for category in categories:
             try:
                 jobs = fetch_builtin(category, detail_pages=detail_pages)
             except Exception as e:
-                log.warning("Built In NYC source %r failed: %s", category, e)
+                log.debug("Built In NYC source %r failed: %s", category, e)
+                _report_board(report, f"builtinnyc:{category}", e)
                 continue
-            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary)
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
             if _REQUEST_DELAY:
                 time.sleep(_REQUEST_DELAY)
+
+    # Computrabajo serves eighteen Latin American countries and nothing else, so
+    # a profile outside those markets never pays for the request. The board
+    # prints local words, which is why the locale titles go first: an English
+    # canonical asks a Spanish-language site the wrong question.
+    computrabajo_cfg = sources_config.get("computrabajo", {}) or {}
+    if computrabajo_cfg.get("enabled", False) and computrabajo_base_url(country):
+        city = str(computrabajo_cfg.get("city") or "").strip() or computrabajo_city(location, country)
+        queries = [
+            str(term).strip() for term in (computrabajo_cfg.get("queries") or []) if str(term).strip()
+        ]
+        if not queries:
+            queries = [
+                str(term).strip() for term in (local_titles or []) if str(term).strip()
+            ] or list(titles)
+        try:
+            max_searches = int(computrabajo_cfg.get("max_searches", 6))
+        except (TypeError, ValueError):
+            max_searches = 6
+        if max_searches > 0:
+            queries = queries[:max_searches]
+        # The posting-page budget is per sweep, not per query. Eight pages per
+        # query across six queries is forty-eight requests for one board, which
+        # is how a default turns into a five-minute sweep.
+        try:
+            max_details = int(computrabajo_cfg.get("max_details", 16))
+        except (TypeError, ValueError):
+            max_details = 16
+        detail_pages = bool(computrabajo_cfg.get("detail_pages", True))
+        remaining_details = max(0, max_details)
+        for title in queries:
+            allowance = remaining_details if detail_pages else 0
+            try:
+                jobs = fetch_computrabajo(
+                    title,
+                    country,
+                    city,
+                    titles=titles,
+                    detail_pages=detail_pages,
+                    max_details=allowance,
+                )
+            except Exception as e:
+                log.debug("Computrabajo search %r failed: %s", title, e)
+                _report_board(report, f"computrabajo:{title}", e)
+                continue
+            _add_source_jobs(jobs, all_jobs, counts, titles, remote_only, include_hybrid, min_salary, target_currency)
+            # A body counts against the budget only once it arrived, so a board
+            # that answers with cards alone never eats the allowance.
+            remaining_details = max(
+                0, remaining_details - sum(1 for job in jobs if job.get("description"))
+            )
+            if _REQUEST_DELAY:
+                time.sleep(_REQUEST_DELAY)
+
+    # Locale boards serve one national market each, and they are off until a
+    # profile names one: a Singapore profile should not pay for German requests,
+    # and a German profile should not read Singapore. The country gate decides
+    # which board can answer at all; the log names the board a market has, so a
+    # user learns it exists without reading this file. A state board carries a
+    # second gate: Jobs WA answers for Western Australia, and a Sydney profile
+    # used to read it and collect three Perth postings.
+    locale_cfg = sources_config.get("locale_boards", {}) or {}
+    wanted_sites = [
+        str(name).strip().lower() for name in (locale_cfg.get("sites") or []) if str(name).strip()
+    ]
+    country_sites = [
+        name for name in locale_sites_for(country) if not wanted_sites or name in wanted_sites
+    ]
+    available_sites = [
+        name for name in country_sites if locale_serves_place(name, country, location)
+    ]
+    if not locale_cfg.get("enabled", False):
+        if country_sites:
+            log.info(
+                "Locale board%s %s serve%s %s; set sources.locale_boards.enabled: true to read %s.",
+                "" if len(country_sites) == 1 else "s",
+                ", ".join(LOCALE_SITES[name]["label"] for name in country_sites),
+                "s" if len(country_sites) == 1 else "",
+                country or "this search",
+                "it" if len(country_sites) == 1 else "them",
+            )
+    elif not country_sites:
+        log.info("No locale board covers %s yet.", country or "this search")
+    else:
+        for name in country_sites:
+            if name in available_sites:
+                continue
+            log.info(
+                "Locale board %s covers %s only; this search is in %s, so the board is skipped.",
+                LOCALE_SITES[name]["label"],
+                LOCALE_SITES[name].get("market") or country,
+                location or "another area",
+            )
+        queries = [str(term).strip() for term in (locale_cfg.get("queries") or []) if str(term).strip()]
+        named_queries = bool(queries)
+        if not queries:
+            queries = [str(term).strip() for term in (local_titles or []) if str(term).strip()] or list(titles)
+        try:
+            max_searches = int(locale_cfg.get("max_searches", 6))
+        except (TypeError, ValueError):
+            max_searches = 6
+        if max_searches > 0:
+            queries = queries[:max_searches]
+        try:
+            max_details = int(locale_cfg.get("max_details", 8))
+        except (TypeError, ValueError):
+            max_details = 8
+        detail_pages = bool(locale_cfg.get("detail_pages", True))
+        remaining_details = max(0, max_details)
+        city_hint = locale_city_hint(location)
+        for site in available_sites:
+            # A board that indexes one word at a time gets the word that leads
+            # each title. Perth answered `sales associate` with five magistrate
+            # and assistant cards, ran the phrase filter over them, and kept
+            # nothing; `sales` answered with twelve cards and kept two.
+            site_queries = queries
+            if not named_queries and searches_head_word(site):
+                site_queries = list(dict.fromkeys(term.split()[0] for term in queries if term.split()))
+            # The words the profile asked in are the words that match. A German
+            # profile writes `Lagerlogistik` because that is what the board
+            # prints, and filtering the answer against the English canonicals
+            # dropped every row it found. A board's own aliases join them, so a
+            # Western Australian "Shop Supervisor" counts as sales work.
+            match_titles = list(dict.fromkeys([*titles, *site_queries, *site_aliases(site)]))
+            failures = 0
+            for title in site_queries:
+                allowance = remaining_details if detail_pages else 0
+                try:
+                    jobs = fetch_locale_site(
+                        site,
+                        title,
+                        country,
+                        location=city_hint,
+                        titles=match_titles,
+                        detail_pages=detail_pages,
+                        max_details=allowance,
+                    )
+                except Exception as e:
+                    log.debug("Locale board %r search %r failed: %s", site, title, e)
+                    _report_board(report, f"locale_boards:{site}", e)
+                    failures += 1
+                    if failures >= 2:
+                        # A board that stops answering must not spend the sweep's
+                        # wall clock. Six 20-second read timeouts turned a
+                        # 41-second Singapore sweep into 161 seconds, and the
+                        # remaining four queries could not have answered either.
+                        log.debug(
+                            "Locale board %r stopped answering after %d tries; "
+                            "its remaining titles are skipped.",
+                            site,
+                            failures,
+                        )
+                        break
+                    continue
+                failures = 0
+                _add_source_jobs(
+                    jobs,
+                    all_jobs,
+                    counts,
+                    match_titles,
+                    remote_only,
+                    include_hybrid,
+                    min_salary,
+                    target_currency,
+                )
+                remaining_details = max(
+                    0, remaining_details - sum(1 for job in jobs if job.get("description"))
+                )
+                if _REQUEST_DELAY:
+                    time.sleep(_REQUEST_DELAY)
 
     if deduplicate:
         all_jobs = dedupe_jobs(all_jobs)
@@ -741,8 +1332,16 @@ def discover_sources(
     circuit: Optional[CircuitBreaker] = None,
     skipped: Optional[List[dict]] = None,
     salary_from_description: bool = True,
+    country: str = "",
+    local_titles: Optional[List[str]] = None,
 ) -> Tuple[List[Dict], Dict[str, int]]:
-    """Run the native ATS readers through the orchestrator."""
+    """Run the native ATS readers through the orchestrator.
+
+    ``country`` supplies the currency a salary floor is written in, so a London
+    profile never compares pounds against a dollar figure. ``local_titles`` are
+    the words the profile's market prints, which the Computrabajo reader asks
+    for ahead of the English canonicals.
+    """
     platforms = platforms or {}
     runtime = runtime or normalize_sources(
         {"sources": sources_config or {}, "platforms": platforms}
@@ -752,11 +1351,13 @@ def discover_sources(
 
     query = {
         "titles": list(titles or []),
+        "local_titles": list(local_titles or []),
         "location": location,
         "remote_only": remote_only,
         "include_hybrid": include_hybrid,
         "min_salary": min_salary,
         "deduplicate": deduplicate,
+        "country": country,
     }
     cache = cache if cache is not None else build_cache(runtime)
     circuit = circuit or build_circuit(runtime)
@@ -780,6 +1381,7 @@ def discover_sources(
             include_hybrid=include_hybrid,
             min_salary=min_salary,
             salary_from_description=salary_from_description,
+            currency=_registry.currency(country),
         ),
         enabled=deduplicate,
     )
@@ -810,8 +1412,15 @@ def discover_engines(
     progress: Optional[Callable[[int, int, str], None]] = None,
     skipped: Optional[List[dict]] = None,
     salary_from_description: bool = True,
+    query_titles: Optional[List[str]] = None,
+    country: str = "",
 ) -> Tuple[List[Dict], Dict[str, int]]:
-    """Run the optional engines (hirehunt, openroles, jobdrop, apify) if enabled."""
+    """Run the optional engines (hirehunt, openroles, jobdrop) if enabled.
+
+    The community engines read the same query dictionary as JobSpy, and the
+    Indeed-backed one needs the country route. Without it, a London user asks
+    the American site and gets nothing back.
+    """
     names = [name for name in (engine_names or []) if name in ADAPTERS]
     if not names or runtime is None:
         return [], {}
@@ -820,16 +1429,27 @@ def discover_engines(
     cache = cache if cache is not None else build_cache(runtime)
     circuit = circuit or build_circuit(runtime)
     search_titles = list(titles or [])
+    query_titles = list(query_titles or search_titles)
     frames = []
 
-    for idx, title in enumerate(search_titles or [""]):
+    route = _registry.indeed_route(country)
+    currency = _registry.currency(country)
+
+    stagger = float((runtime.get("orchestrator") or {}).get("engine_stagger_seconds", 3) or 0)
+    if stagger > 0 and (runtime.get("orchestrator") or {}).get("parallel_engines", True):
+        time.sleep(stagger)
+
+    for idx, title in enumerate(query_titles or [""]):
         query = {
             "keywords": title,
             "location": location,
             "limit": 25,
             "remote_only": remote_only,
             "hours_old": 72,
-            "country_indeed": "usa",
+            "country_indeed": route or "usa",
+            # The keyed aggregators take a country segment, not a site name:
+            # Adzuna runs one index per country and needs the ISO code.
+            "country": country,
             "deduplicate": deduplicate,
         }
         try:
@@ -845,10 +1465,10 @@ def discover_engines(
             frames.append(frame)
             _record_skips(skipped, skips)
         except Exception as exc:
-            log.warning("Engine discovery failed for %r: %s", title, exc)
+            log.debug("Engine discovery failed for %r: %s", title, exc)
         finally:
             if progress is not None:
-                progress(idx + 1, len(search_titles), f"Searching {', '.join(names)}: {title}")
+                progress(idx + 1, len(query_titles), f"Searching {', '.join(names)}: {title}")
 
     merged = pd.concat(frames, ignore_index=True) if frames else None
     jobs = dedupe_jobs(
@@ -861,6 +1481,7 @@ def discover_engines(
             min_salary=min_salary,
             filter_titles=True,
             salary_from_description=salary_from_description,
+            currency=currency,
         ),
         enabled=deduplicate,
     )

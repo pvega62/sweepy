@@ -1,4 +1,4 @@
-# Optional job engines for Sweepy 3.0.
+# Optional job engines for Sweepy 4.0.
 #
 # Sweepy ships with JobSpy and its own zero-dependency ATS readers. These
 # engines add more boards and more defensive scraping.
@@ -13,7 +13,6 @@
 
 hirehunt>=0.5,<0.6
 openroles>=0.1.2,<0.2
-apify-client>=3.3,<4
 
 # jobdrop is not listed here. Its curl-cffi pin cannot resolve next to JobSpy,
 # so a pip command that names both fails. Install it instead with:

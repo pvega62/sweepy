@@ -6,14 +6,16 @@ from typing import Dict, List, Optional
 
 from engine.adapters import ADAPTERS
 from engine.engine_defaults import (
-    DEFAULT_APIFY_ACTOR,
     DEFAULT_CACHE,
+    DEFAULT_FREE_API_PROVIDERS,
     DEFAULT_HIREHUNT_SOURCES,
     DEFAULT_HISTORY,
     DEFAULT_JOBDROP_SITES,
     DEFAULT_JOBSPY_SITES,
+    DEFAULT_KEYED_API_PROVIDERS,
     DEFAULT_OPENROLES_ATS,
     DEFAULT_ORCHESTRATOR,
+    DEFAULT_SEED_LISTS_ENABLED,
     DEFAULT_USER_AGENT,
     ENGINE_ORDER,
     NATIVE_SOURCES,
@@ -46,10 +48,12 @@ def default_engine_config(name: str) -> dict:
             "fetch_descriptions": True,
             "proxies": [],
         }
-    if name == "apify":
-        return {"token": None, "actor": DEFAULT_APIFY_ACTOR}
     if name == "ats":
         return {"sources": {}, "platforms": {}}
+    if name == "free_api":
+        return {"providers": list(DEFAULT_FREE_API_PROVIDERS), "max_age_days": 0}
+    if name == "keyed_api":
+        return {"providers": list(DEFAULT_KEYED_API_PROVIDERS), "results_per_title": 25}
     return {}
 
 
@@ -62,10 +66,103 @@ def _native_source_enabled(raw: dict, platforms: dict, key: str) -> bool:
     return bool(cfg.get("enabled", True)) and bool(platforms.get(key, True))
 
 
-def _ats_enabled(raw: dict, platforms: dict) -> bool:
-    if any(_native_source_enabled(raw, platforms, key) for key in _NATIVE_SOURCES):
+def _seed_lists_enabled(raw: dict, platforms: dict) -> bool:
+    config = raw.get("seed_lists")
+    if config is None:
+        # Older profiles that explicitly enabled ATS readers used the curated
+        # lists. Keep that legacy choice, but never turn lists on for a fresh
+        # profile that records its seed-list preference.
+        explicit = raw.get("enabled") or []
+        if isinstance(explicit, str):
+            explicit = explicit.split(",")
+        requested = {str(name).strip().lower() for name in explicit}
+        openroles = raw.get("openroles") or {}
+        return (
+            "ats" in requested
+            or (
+                ("openroles" in requested or openroles.get("enabled") is True)
+                and openroles.get("companies") is None
+            )
+            or any(platforms.get(key) is True for key in _NATIVE_SOURCES)
+            or any((raw.get(key) or {}).get("enabled") is True for key in _NATIVE_SOURCES)
+        )
+    if not isinstance(config, dict):
+        log.warning("sources.seed_lists must be a mapping; seed lists stay off")
+        return DEFAULT_SEED_LISTS_ENABLED
+    enabled = config.get("enabled", DEFAULT_SEED_LISTS_ENABLED)
+    if not isinstance(enabled, bool):
+        log.warning("sources.seed_lists.enabled must be true or false; seed lists stay off")
+        return DEFAULT_SEED_LISTS_ENABLED
+    return enabled
+
+
+_NATIVE_TARGET_FIELDS = {
+    "greenhouse": ("boards",),
+    "ashby": ("orgs",),
+    "lever": ("companies",),
+    "workable": ("slugs",),
+    "smartrecruiters": ("slugs",),
+    "workday": ("boards",),
+    "personio": ("tenants",),
+    "recruitee": ("tenants",),
+    "rippling": ("boards", "slugs"),
+}
+
+
+def native_reader_has_targets(key: str, config: dict) -> bool:
+    if key == "greenhouse" and (
+        config.get("discovery") == "broad" or config.get("broad") is True
+    ):
         return True
-    return bool((raw.get("builtinnyc") or {}).get("enabled", True))
+    return any(config.get(field) for field in _NATIVE_TARGET_FIELDS[key])
+
+
+def _profile_country(profile: dict) -> str:
+    search = profile.get("search") or {}
+    explicit = str(search.get("country") or "").strip().upper()
+    if explicit:
+        return explicit
+    location = search.get("primary_location") or search.get("location") or ""
+    if not location:
+        locations = search.get("locations") or []
+        if locations:
+            location = locations[0]
+    if isinstance(location, dict):
+        location = location.get("location") or location.get("name") or ""
+    if not location:
+        return ""
+    from engine.locations import normalize_location
+
+    return str(normalize_location(str(location)).get("country") or "").strip().upper()
+
+
+def _ats_enabled(raw: dict, platforms: dict, seed_lists_enabled: bool) -> bool:
+    if seed_lists_enabled and any(
+        _native_source_enabled(raw, platforms, key) for key in _NATIVE_SOURCES
+    ):
+        return True
+    if any(
+        _native_source_enabled(raw, platforms, key)
+        and native_reader_has_targets(key, raw.get(key) or {})
+        for key in _NATIVE_SOURCES
+    ):
+        return True
+    if any(
+        (raw.get(key) or {}).get("enabled") is True
+        for key in ("builtinnyc", "computrabajo")
+    ):
+        return True
+    return bool((raw.get("locale_boards") or {}).get("enabled", False))
+
+
+def _wants_openroles(raw: dict) -> bool:
+    """True when the profile asks for OpenRoles by either switch."""
+    if (raw.get("openroles") or {}).get("enabled"):
+        return True
+    explicit = raw.get("enabled")
+    if isinstance(explicit, str):
+        explicit = explicit.split(",")
+    return "openroles" in {str(name).strip().lower() for name in (explicit or [])}
 
 
 def normalize_sources(profile: Optional[dict]) -> dict:
@@ -78,19 +175,75 @@ def normalize_sources(profile: Optional[dict]) -> dict:
         raw = {**migrated, **raw}
         platforms = {}
 
+    seed_lists_enabled = _seed_lists_enabled(raw, platforms)
+
+    # New profiles can use public national boards that serve their location
+    # without naming employers or opting into curated seed lists.
+    explicit = raw.get("enabled")
+    if isinstance(explicit, str):
+        explicit = [part.strip().lower() for part in explicit.split(",")]
+    ats_requested = explicit is None or "ats" in {
+        str(name).strip().lower() for name in (explicit or [])
+    }
+    if ats_requested and "locale_boards" not in raw:
+        country = _profile_country(profile)
+        if country:
+            from engine.sources.locale_boards import sites_for
+
+            sites = sites_for(country)
+            if sites:
+                raw["locale_boards"] = {"enabled": True, "sites": list(sites)}
+
+    # A profile can opt into the curated OpenRoles list as a supplement. An
+    # explicit empty list still means "off".
+    if (
+        seed_lists_enabled
+        and _wants_openroles(raw)
+        and (raw.get("openroles") or {}).get("companies") is None
+    ):
+        from engine.sources import load_openroles_companies
+
+        seeded = load_openroles_companies(
+            str((profile.get("search") or {}).get("country") or "")
+        )
+        if seeded:
+            raw["openroles"] = {**(raw.get("openroles") or {}), "companies": seeded}
+            log.info(
+                "openroles: reading %d boards from data/sources/openroles_companies.txt",
+                len(seeded),
+            )
+
     jobspy_cfg = {**default_engine_config("jobspy"), **(raw.get("jobspy") or {})}
     jobspy_cfg["sites"] = jobspy_sites(raw.get("jobspy") or {})
 
     engines = {
         "jobspy": jobspy_cfg,
         "ats": {
-            "sources": {key: copy.deepcopy(raw[key]) for key in (*_NATIVE_SOURCES, "builtinnyc") if key in raw},
+            "sources": {
+                **{
+                    key: copy.deepcopy(raw[key])
+                    for key in (*_NATIVE_SOURCES, "builtinnyc", "computrabajo", "locale_boards")
+                    if key in raw
+                },
+                "seed_lists": {"enabled": seed_lists_enabled},
+            },
             "platforms": platforms,
         },
         "hirehunt": {**default_engine_config("hirehunt"), **(raw.get("hirehunt") or {})},
+        "free_api": {
+            **default_engine_config("free_api"),
+            **(raw.get("free_api") or {}),
+            # The platform picker may name the feeds; the adapter reads the gate.
+            "platforms": platforms,
+        },
         "openroles": {**default_engine_config("openroles"), **(raw.get("openroles") or {})},
         "jobdrop": {**default_engine_config("jobdrop"), **(raw.get("jobdrop") or {})},
-        "apify": {**default_engine_config("apify"), **(raw.get("apify") or {})},
+        "keyed_api": {
+            **default_engine_config("keyed_api"),
+            **(raw.get("keyed_api") or {}),
+            # The platform picker may name the services; the adapter reads the gate.
+            "platforms": platforms,
+        },
     }
 
     disabled = {
@@ -104,9 +257,9 @@ def normalize_sources(profile: Optional[dict]) -> dict:
         enabled = []
         if jobspy_cfg.get("enabled", True) is not False and jobspy_cfg["sites"]:
             enabled.append("jobspy")
-        if _ats_enabled(raw, platforms):
+        if _ats_enabled(raw, platforms, seed_lists_enabled):
             enabled.append("ats")
-        for name in ("hirehunt", "openroles", "jobdrop", "apify"):
+        for name in ("free_api", "keyed_api", "hirehunt", "openroles", "jobdrop"):
             config = engines[name]
             if config.get("enabled") and _required_fields_present(name, config):
                 enabled.append(name)
@@ -167,8 +320,14 @@ def _history_config(raw) -> dict:
 def _required_fields_present(name: str, config: dict) -> bool:
     if name == "openroles":
         return bool(config.get("companies"))
-    if name == "apify":
-        return bool(config.get("token"))
+    if name == "free_api":
+        return bool(config.get("providers"))
+    if name == "keyed_api":
+        # Naming at least one service is the requirement. The key is checked at
+        # validation, so a profile that asks for a service without its key stops
+        # before the sweep and names the variable, instead of reporting a quiet
+        # zero that looks like an empty job market.
+        return bool(config.get("providers"))
     return True
 
 

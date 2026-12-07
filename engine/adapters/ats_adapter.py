@@ -6,7 +6,8 @@ from engine.adapters.base import ScraperAdapter
 
 
 class AtsAdapter(ScraperAdapter):
-    """Run the native Greenhouse, Ashby, Lever, Workable, and Built In NYC readers.
+    """Run the native Greenhouse, Ashby, Lever, Workable, SmartRecruiters,
+    Built In NYC, and Computrabajo readers.
 
     The work lives in ``engine.discovery`` so the existing source hooks and tests
     keep working. The import is lazy to avoid a circular module load.
@@ -41,5 +42,8 @@ class AtsAdapter(ScraperAdapter):
             query.get("min_salary", 0),
             platforms=cfg["platforms"],
             deduplicate=query.get("deduplicate", True),
+            report=self.record_issue,
+            country=query.get("country", ""),
+            local_titles=query.get("local_titles") or [],
         )
         return pd.DataFrame(jobs)

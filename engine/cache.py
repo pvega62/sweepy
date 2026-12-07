@@ -47,6 +47,41 @@ class ResultCache:
     def __init__(self, path: Optional[str] = None, ttl: float = 3600):
         self.path = path or default_cache_path()
         self.ttl = ttl
+        # A nationwide sweep writes many keys, so expired rows get swept once per
+        # run instead of accumulating until the file grows without bound.
+        self.prune()
+
+    def prune(self, max_rows: int = 2000) -> int:
+        """Delete expired rows, then the oldest rows past ``max_rows``.
+
+        Returns the number of rows removed. A cache that cannot be pruned keeps
+        working; the sweep never fails on housekeeping.
+        """
+        if self.ttl <= 0:
+            return 0
+        removed = 0
+        try:
+            with self._connect() as conn:
+                cursor = conn.execute(
+                    "DELETE FROM cache WHERE ts <= ?", (time.time() - self.ttl,)
+                )
+                removed += max(cursor.rowcount, 0)
+                if max_rows > 0:
+                    excess = conn.execute(
+                        "SELECT COUNT(*) FROM cache"
+                    ).fetchone()[0] - int(max_rows)
+                    if excess > 0:
+                        cursor = conn.execute(
+                            "DELETE FROM cache WHERE key IN ("
+                            "SELECT key FROM cache ORDER BY ts ASC LIMIT ?)",
+                            (excess,),
+                        )
+                        removed += max(cursor.rowcount, 0)
+                conn.commit()
+        except sqlite3.Error as exc:
+            log.warning("Cache prune failed: %s", exc)
+            return removed
+        return removed
 
     def _connect(self) -> sqlite3.Connection:
         directory = os.path.dirname(self.path)

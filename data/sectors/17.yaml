@@ -1,0 +1,89 @@
+# 17 — Architecture and Engineering
+sector: "17"
+name: Architecture and Engineering
+soc_group: "17-0000"
+coverage: medium
+
+titles:
+  - mechanical engineer
+  - electrical engineer
+  - civil engineer
+  - structural engineer
+  - industrial engineer
+  - manufacturing engineer
+  - architect
+  - drafter
+  - cad designer
+
+aliases:
+  "mechanical engineer":
+    - mechanical design engineer
+    - product design engineer
+    - hvac engineer
+    - thermal engineer
+    - senior mechanical engineer
+  "electrical engineer":
+    - electrical design engineer
+    - controls engineer
+    - power engineer
+    - electronics engineer
+    - instrumentation engineer
+  "civil engineer":
+    - site civil engineer
+    - land development engineer
+    - transportation engineer
+    - water resources engineer
+    - municipal engineer
+  "structural engineer":
+    - structural design engineer
+    - bridge engineer
+    - steel structures engineer
+  "industrial engineer":
+    - process engineer
+    - manufacturing engineer
+    - continuous improvement engineer
+    - lean engineer
+  "manufacturing engineer":
+    - production engineer
+    - tooling engineer
+    - quality engineer
+    - npi engineer
+  "architect":
+    - project architect
+    - licensed architect
+    - architectural designer
+    - design architect
+  "drafter":
+    - cad drafter
+    - autocad drafter
+    - revit drafter
+    - drafting technician
+  "cad designer":
+    - cad technician
+    - solidworks designer
+    - bim designer
+    - design drafter
+
+exclude_titles:
+  - software engineer
+  - sales engineer
+  - registered nurse
+  - data engineer
+
+credentials:
+  common:
+    - PE license
+    - EIT
+    - AutoCAD
+    - Revit
+    - SolidWorks
+    - security clearance
+
+shifts:
+  - 1st shift
+  - hybrid
+
+notes: >
+  Medium coverage: engineering roles publish through SmartRecruiters and
+  Greenhouse, but public-sector engineering work sits behind USAJobs and state
+  systems that Sweepy cannot read.

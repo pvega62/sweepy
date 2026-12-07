@@ -39,21 +39,37 @@ after editing the configuration.
    `portfolios`, one entry per resume track when they target more than one role family,
    and pass `resume_tracks` when they keep a separate resume for each track. Sweepy lists
    each portfolio's pieces on the cards. For a saved profile, call `set_portfolio` instead.
-2. Call `create_profile` with the candidate's name, target job titles, location, and
-   resume PDF or DOCX path. Optional fields (remote/hybrid preference, minimum salary,
-   must-have skills) use defaults when omitted. Without `sources_config`, the MCP
-   enables built-in engines and installed optional engines that pass default
-   configuration checks. Read and report `enabled_engines` and `engines_not_enabled`.
-   OpenRoles only searches named company boards; the interactive wizard skips it when
-   the user leaves company slugs blank. Apify may incur charges and requires explicit user
-   opt-in. Do not ask the user to choose engines for every search or install packages
+2. Call `engine_catalog` before choosing engines. Pass `profile_path` for a saved
+   profile, or `location` (and `country` when the tables cannot infer it) before one
+   exists. It reports every engine with its install state and boards, every locale
+   board with the countries and states it serves, the seed count each native reader
+   keeps for the profile's country, each keyed provider's reachable countries with
+   `serves_country` for this profile, and what a saved profile already searches.
+   The server does not pick for you: judge from that evidence, then pass
+   `engines`, `boards`, and `locale_sites` to `create_profile`, or apply the
+   choice to a saved profile with `configure_engines` (`dry_run=true` previews it
+   without writing). Without a choice, the MCP enables built-in engines and installed
+   optional engines that pass default configuration checks. Read and report
+   `enabled_engines` and `engines_not_enabled`. OpenRoles reads a curated list of
+   verified boards when a profile names no companies, and `engine_catalog` reports that
+   list as `seeded_boards`; name companies only when the user asks for specific
+   employers. Do not ask the user to choose engines for every search or install packages
    automatically. Ask only when a requested engine needs configuration, paid-service
-   consent, or a search constraint. Preserve any explicit `sources_config` unchanged.
-   Set `cache_config.enabled` and `cache_config.ttl_seconds` to tune caching. Set
+   consent, or a search constraint.
+   Preserve any explicit `sources_config` unchanged. Set `cache_config.enabled` and
+   `cache_config.ttl_seconds` to tune caching. Set
    `orchestrator_config.timeout_per_source_seconds` and its `circuit_breaker` fields
    to tune per-engine resilience. Set `history_config` (`enabled`, `retention_days`,
-   `match`, `path`) to control how long reported postings stay hidden.
-3. Call `run_sweep` with the saved profile path. This discovers and validates postings,
+   `match`, `path`) to control how long reported postings stay hidden. Pass `boards`
+   when the user picks boards, including `locale_boards` for a market outside the
+   United States, and `custom_platforms`, `export_formats`, `output_dir`, `timezone`,
+   `report_config`, or `debug` to match the wizard's other screens.
+3. For a guided setup, call `profile_interview_questions` first. Ask the user each
+   question in order, record the answer under its `id`, and pass the finished object
+   to `create_profile_from_interview`. That route keeps the wizard's defaults and
+   writes the same YAML the wizard writes; pass `profile_path` to update a saved
+   profile and keep the sections the interview never asks about.
+4. Call `run_sweep` with the saved profile path. This discovers and validates postings,
    then generates deterministic keyword-overlap scores. It does not perform LLM
    assessment by itself; tell the user that these initial scores are preliminary.
    Sweepy removes duplicate URLs and same-role postings across boards by default. Pass
@@ -64,7 +80,17 @@ after editing the configuration.
    is four days. When the user asks for roles they saw before, pass `include_seen=true`
    or call `clear_history` to forget the profile's history. A sweep with no new postings
    reports `previously_seen_count` and a `message`; relay it as a normal result.
-4. The pipeline scrapes live boards for minutes, so it runs in the background. When
+
+   Dead links stay hidden the same way: a posting whose link came back dead is skipped
+   for `history.dead_ttl_days` (one day by default). Pass `include_dead=true` only when
+   the user wants those links re-checked now.
+
+   Read `notes` and `log_hint` on every completed sweep. `notes` names dead links,
+   sources that returned nothing, earlier postings, and the warnings the run logged.
+   `log_hint` holds the debug log path, or the flag that turns logging on. When the user
+   asks what failed, read that log rather than guessing.
+
+5. The pipeline scrapes live boards for minutes, so it runs in the background. When
    `run_sweep` returns `sweep_status: "running"`, call `get_sweep_status` with the
    returned `job_id` and repeat until it reports `completed`. Each call waits only its
    own `wait_seconds`, which keeps every request inside the client timeout. The sweep
@@ -73,8 +99,14 @@ after editing the configuration.
 ## Compensate for scraper limits
 
 - Treat Sweepy's results as a useful, non-exhaustive candidate set. Inspect
-  `skipped_sources` from `run_sweep` and `engines_not_enabled` from `create_profile`.
-  Report material failures; do not imply that every source returned results.
+  `skipped_sources` and `notes` from `run_sweep` and `engines_not_enabled` from
+  `create_profile`. Report material failures; do not imply that every source returned
+  results.
+- A market outside the United States draws on more than the global feeds. Twenty-one
+  national boards serve 15 countries, and nine locales search local titles (`en-GB`,
+  `en-CA`, `es`, `fr`, `de`, `pt`, `it`, `sv`, `nl`). Pass `locale_sites` to turn on
+  the boards that serve the profile's country, and read `locale_boards` and
+  `native_readers` in `engine_catalog` before you call a thin market empty.
 - Review jobs with `get_jobs`. Check each role against the user's preferences and
   resume, and submit corrected match assessments only when job details support them.
 - If the host provides web or search tools, verify postings through employer career
@@ -171,3 +203,5 @@ more sources, and prefix a value with a resume track name to attach it to that t
   `portfolio_pieces`. `portfolio_highlight` holds the pieces the assistant chose to send.
 - Sweeps skip postings reported in an earlier run for the same profile. The default
   retention window is four days; `include_seen=true` or `clear_history` overrides it.
+- Sweeps also skip postings whose links were confirmed dead, for one day by default.
+  `include_dead=true` re-checks them; `clear_history` also forgets them.

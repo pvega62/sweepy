@@ -1,0 +1,146 @@
+# 41 — Sales and Related
+sector: "41"
+name: Sales and Related
+soc_group: "41-0000"
+coverage: high
+
+titles:
+  - sales associate
+  - account executive
+  - sales representative
+  - business development representative
+  - territory manager
+  - retail sales manager
+  - inside sales representative
+  - sales manager
+
+aliases:
+  "sales associate":
+    - retail sales associate
+    - sales advisor
+    - sales consultant
+    - retail associate
+    - store associate
+    - sales assistant
+  "account executive":
+    - enterprise account executive
+    - mid-market account executive
+    - account manager
+    - client executive
+    - sales executive
+  "sales representative":
+    - sales rep
+    - outside sales representative
+    - field sales representative
+    - territory sales representative
+    - account representative
+  "business development representative":
+    - bdr
+    - sdr
+    - sales development representative
+    - business development associate
+    - lead generation specialist
+  "territory manager":
+    - territory sales manager
+    - regional sales manager
+    - district sales manager
+    - area sales manager
+  "retail sales manager":
+    - store manager
+    - assistant store manager
+    - retail manager
+    - shift lead
+    - key holder
+  "inside sales representative":
+    - inside sales
+    - inside sales associate
+    - telesales representative
+    - call center sales representative
+  "sales manager":
+    - sales director
+    - national sales manager
+    - regional sales manager
+    - vice president of sales
+
+# Local titles. English canonicals above recognize an English posting; these are
+# the words a board in another country actually prints. `search` terms go to the
+# query engines, capped by `search.max_locale_queries`; `match` terms only widen
+# recognition, which costs nothing. A term applies only when its canonical title
+# is in the search, so a nursing profile never inherits a sales word.
+locales:
+  en-GB:
+    search:
+      "sales associate": [sales assistant, sales advisor]
+      "account executive": [sales executive]
+    match:
+      "sales representative": [field sales executive]
+  es:
+    search:
+      "sales representative": [ejecutivo de ventas, asesor comercial, vendedor]
+      "account executive": [ejecutivo de cuentas]
+      "sales manager": [gerente de ventas]
+      "sales associate": [asesor de ventas, vendedor de tienda]
+    match:
+      "business development representative": [desarrollo de negocios]
+      "territory manager": [gerente de territorio]
+  fr:
+    search:
+      "sales representative": [commercial, chargé d'affaires]
+      "account executive": [ingénieur d'affaires]
+      "sales manager": [responsable commercial]
+      "sales associate": [conseiller de vente]
+    match:
+      "business development representative": [chargé de développement]
+  de:
+    search:
+      "sales representative": [vertriebsmitarbeiter, Außendienstmitarbeiter]
+      "account executive": [Key-Account-Manager]
+      "sales manager": [Vertriebsleiter]
+      "sales associate": [Verkäufer]
+    match:
+      "inside sales representative": [Vertriebsinnendienst]
+  pt:
+    search:
+      "sales representative": [representante comercial, vendedor]
+      "account executive": [executivo de contas]
+      "sales manager": [gerente de vendas]
+    match:
+      "sales associate": [consultor de vendas]
+  sv:
+    search:
+      "sales representative": [säljare, fältsäljare]
+      "account executive": [kundansvarig]
+      "sales manager": [försäljningschef]
+    match:
+      "sales associate": [butikssäljare]
+  nl:
+    search:
+      "sales representative": [verkoper, vertegenwoordiger]
+      "account executive": [accountmanager]
+      "sales manager": [verkoopmanager]
+    match:
+      "sales associate": [verkoopmedewerker]
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - warehouse associate
+  - delivery driver
+  - customer service representative
+
+credentials:
+  common:
+    - CRM
+    - Salesforce
+    - quota
+    - bilingual Spanish
+
+shifts:
+  - 1st shift
+  - weekend
+  - part-time
+
+notes: >
+  Commission roles repeat across boards, so dedupe carries more weight here
+  than elsewhere. "Account manager" belongs to this group, which is why sector
+  53 excludes it.

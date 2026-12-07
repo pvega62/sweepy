@@ -23,6 +23,19 @@ def title_matches(title: str, titles: List[str]) -> bool:
     return any(t and str(t).lower() in lowered for t in titles)
 
 
+def title_excluded(title: str, exclude: List[str]) -> bool:
+    """True when a posting title hits one of the ``exclude_titles`` terms.
+
+    Widening a search with aliases pulls in other people's jobs: "manager" alone
+    collects account managers and property managers by the hundred. This is the
+    list that keeps a widened search honest.
+    """
+    if not exclude:
+        return False
+    lowered = (title or "").lower()
+    return any(term and str(term).lower() in lowered for term in exclude)
+
+
 def html_to_text(value: str, unescape: bool = False) -> str:
     """Strip HTML tags into plain text.
 

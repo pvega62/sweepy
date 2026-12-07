@@ -1,0 +1,124 @@
+# 29 — Healthcare Practitioners and Technical
+# The largest non-tech employer in most metros, and the sector most likely to
+# publish a license requirement in the posting text.
+sector: "29"
+name: Healthcare Practitioners and Technical
+soc_group: "29-0000"
+coverage: high
+
+titles:
+  - registered nurse
+  - licensed practical nurse
+  - nurse practitioner
+  - physician assistant
+  - physical therapist
+  - pharmacist
+  - radiologic technologist
+  - medical technologist
+  - respiratory therapist
+
+aliases:
+  "registered nurse":
+    - staff nurse
+    - charge nurse
+    - rn
+    - icu nurse
+    - er nurse
+    - emergency room nurse
+    - operating room nurse
+    - med surg nurse
+    - telemetry nurse
+    - pediatric nurse
+  "licensed practical nurse":
+    - lpn
+    - lvn
+    - licensed vocational nurse
+    - practical nurse
+  "nurse practitioner":
+    - np
+    - aprn
+    - family nurse practitioner
+    - psychiatric nurse practitioner
+    - acute care nurse practitioner
+  "physician assistant":
+    - pa
+    - pa-c
+    - physician associate
+  "physical therapist":
+    - pt
+    - dpt
+    - physical therapist assistant
+    - rehab therapist
+  "pharmacist":
+    - staff pharmacist
+    - clinical pharmacist
+    - pharmacy manager
+  "radiologic technologist":
+    - rad tech
+    - radiographer
+    - x-ray technologist
+    - ct technologist
+    - mri technologist
+    - sonographer
+  "medical technologist":
+    - clinical laboratory scientist
+    - medical laboratory scientist
+    - lab technologist
+    - cls
+    - mls
+  "respiratory therapist":
+    - rrt
+    - crt
+    - respiratory care practitioner
+
+# Local titles. `staff nurse` is what a British board prints where an American
+# one prints `registered nurse`; it stays an alias above so it is recognized,
+# and it appears here so a UK profile actually asks a board for it.
+locales:
+  en-GB:
+    search:
+      "registered nurse": [staff nurse]
+      "licensed practical nurse": [nursing associate]
+    match:
+      "physician assistant": [physician associate]
+  es:
+    search:
+      "registered nurse": [enfermero, enfermera]
+      "pharmacist": [farmacéutico]
+      "physical therapist": [fisioterapeuta]
+    match:
+      "licensed practical nurse": [auxiliar de enfermería]
+      "nurse practitioner": [enfermero especialista]
+
+exclude_titles:
+  - medical assistant
+  - certified nursing assistant
+  - home health aide
+  - patient care technician
+  - veterinary
+  - pharmacy technician
+  - software engineer
+
+credentials:
+  common:
+    - RN license
+    - BLS
+    - ACLS
+    - PALS
+    - state license
+    - DEA registration
+    - board certification
+
+shifts:
+  - day shift
+  - night shift
+  - 12-hour shift
+  - per diem
+  - weekend
+  - rotating shift
+
+notes: >
+  Hospital systems publish through SmartRecruiters and Workable, and the
+  federal system through USAJobs. Assistant-level roles are excluded here on
+  purpose: they belong to sector 31, and mixing the two buries licensed roles
+  under a hundred aide postings.

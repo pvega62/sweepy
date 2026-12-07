@@ -23,7 +23,6 @@ from prompt_toolkit.styles import Style as PromptStyle
 from engine.adapters import ADAPTERS
 from engine.documents import CONVERTIBLE_SUFFIXES, SUPPORTED_SUFFIXES, convert_to_pdf
 from engine.engine_defaults import (
-    DEFAULT_APIFY_ACTOR,
     DEFAULT_HIREHUNT_SOURCES,
     DEFAULT_JOBDROP_SITES,
     DEFAULT_JOBSPY_SITES,
@@ -41,6 +40,7 @@ from engine.engines import (
     scrapes_table,
     status_table,
 )
+from engine.locations import country_for_search, normalize_location
 from engine.logging import recent_log_lines
 from engine.portfolio import (
     DEFAULT_PIECES_PER_CARD,
@@ -452,7 +452,7 @@ def _show_help_menu() -> None:
             print(scrapes_table())
             print("\n  Sweepy downloads an engine only after you confirm.")
             print("  Choose 'Download job engines' in Sweepy's Toolbox to install or inspect one.")
-            print("  openroles needs company slugs; apify needs APIFY_TOKEN; hirehunt has no proxies.")
+            print("  openroles needs company slugs; hirehunt has no proxies.")
             print("  A failing engine is skipped after 5 consecutive failures for 30 seconds.")
             continue
         if action == "Documentation & links":
@@ -644,11 +644,68 @@ def _ask_titles(current=None):
 
 
 def _ask_location(current=None):
+    # "City, State" told every user outside the United States to write the
+    # wrong thing, and a bare city cannot be routed to a country's job site.
     return _ask(
         questionary.text(
-            "Where do you want to work? (City, State):", default=_text_default(current)
+            "Where do you want to work? (City, Country, or City, State):",
+            default=_text_default(current),
         )
     )
+
+
+def _ask_zip(current=None, answers=None):
+    # A postal code alone filters nothing: the sweep expands the area only when
+    # the profile also names a radius. The next step asks for that distance. The
+    # code is optional everywhere, so a profile that names only a city still
+    # sweeps that city.
+    return (
+        _ask(
+            questionary.text(
+                "ZIP or postal code for your search area? (Leave blank to skip):",
+                default=_text_default(current),
+            )
+        )
+        or ""
+    ).strip().strip('"')
+
+
+def _ask_radius(current=None, answers=None):
+    """Ask how far around the named area to search.
+
+    The city is the area, so this distance stays optional and widens the sweep
+    to the surrounding towns. A postal code, when the user gives one, moves the
+    centre to that point; blank keeps the sweep on the city alone.
+    """
+    answers = answers or {}
+    zip_code = str(answers.get("zip") or "").strip()
+    location = str(answers.get("location") or "").strip()
+    if not zip_code and not location and not str(current or "").strip():
+        return ""
+    saved, unit = _parse_radius_answer(current)
+    unit = unit or _default_radius_unit(location)
+    word = "miles" if unit == "mi" else "kilometres"
+    anchor = zip_code or location or "the city"
+    default = f"{saved:g}" if saved else ""
+    while True:
+        raw = _ask(
+            questionary.text(
+                f"How far from {anchor} should the search reach, in {word}? "
+                "(Leave blank to search the city alone):",
+                default=default,
+            )
+        )
+        text = str(raw or "").strip()
+        if not text:
+            return ""
+        try:
+            value = float(text)
+        except ValueError:
+            log.warning("Enter a distance in %s, such as 25.", word)
+            continue
+        if value <= 0:
+            return ""
+        return f"{value:g} {unit}"
 
 
 def _ask_remote_only(current=None):
@@ -741,7 +798,46 @@ def _board_choice_label(engine: str, label: str) -> str:
     return f"{label}  [{engine} · {status}]"
 
 
-def _board_choices(selected: set) -> list:
+def _locale_board_map() -> Dict[str, str]:
+    """The national boards the picker adds, keyed by the id a profile stores."""
+    from engine.sources.locale_boards import LOCALE_SITES
+
+    return {site: spec.get("label") or site for site, spec in LOCALE_SITES.items()}
+
+
+def _locale_choice_label(site: str, spec: dict) -> str:
+    region = "/".join(str(code) for code in spec.get("regions") or ())
+    codes = "/".join(str(code) for code in spec.get("countries") or ())
+    scope = f"{codes}/{region}" if region else codes
+    return f"{spec.get('label') or site}  [national · {scope}]"
+
+
+def _locale_board_choices(selected: set, country: str, location: str = "") -> list:
+    """One row per national board that serves the profile's country.
+
+    A state board is listed for its whole country, because the board exists and
+    a user should see it. The label says when the search place sits in another
+    state, so the picker does not promise a run that the region gate will skip.
+    """
+    from engine.sources.locale_boards import LOCALE_SITES, serves_place, sites_for
+
+    served = sites_for(country)
+    if not served:
+        return []
+    choices = [questionary.Separator("── locale_boards · national boards ──")]
+    for site in served:
+        spec = LOCALE_SITES[site]
+        value = f"locale_boards:{site}"
+        label = _locale_choice_label(site, spec)
+        if location and not serves_place(site, country, location):
+            # The region tag already sits in the label, so the note stays short:
+            # the console wraps a long title mid-word.
+            label += "  · skipped here"
+        choices.append(questionary.Choice(label, value=value, checked=value in selected))
+    return choices
+
+
+def _board_choices(selected: set, country: str = "", location: str = "") -> list:
     """Group every searchable board by engine, tagging each with what it needs."""
     choices = []
     for engine, boards in BOARD_CATALOG.items():
@@ -755,11 +851,12 @@ def _board_choices(selected: set) -> list:
                     _board_choice_label(engine, label), value=value, checked=value in selected
                 )
             )
+    choices.extend(_locale_board_choices(selected, country, location))
     return choices
 
 
 def _selected_boards(current) -> set:
-    """Read either the new per-engine dict or an old-style platform list."""
+    """Read the per-engine dict, an old platform list, or a new profile's defaults."""
     if isinstance(current, dict):
         selected = set()
         for engine, boards in current.items():
@@ -772,35 +869,64 @@ def _selected_boards(current) -> set:
         return selected
     if isinstance(current, list):
         return {f"ats:{board}" for board in current if board in BOARD_CATALOG["ats"]}
+    # A new profile searches the defaults below, so the picker starts checked
+    # on the boards a sweep would actually read.
     return {
-        f"ats:{board}"
-        for board in ("greenhouse", "ashby", "lever", "workable")
+        f"{engine}:{board}"
+        for engine, boards in _FRESH_BOARDS.items()
+        for board in boards
     }
 
 
 def _group_boards(values) -> dict:
     grouped: dict = {}
+    locale_boards = _locale_board_map()
     for value in values or []:
         engine, _, board = str(value).partition(":")
+        if engine == "locale_boards":
+            if board in locale_boards:
+                grouped.setdefault(engine, []).append(board)
+            continue
         if engine not in BOARD_CATALOG or board not in BOARD_CATALOG[engine]:
             continue
         grouped.setdefault(engine, []).append(board)
     return grouped
 
 
-def _ask_platforms(current=None):
+def _ask_platforms(current=None, answers=None):
     """Let the user pick any board Sweepy can search, grouped by the engine behind it."""
+    answers = answers or {}
+    location = str(answers.get("location") or "").strip()
+    country = country_for_search(location) if location else ""
+    if location and country:
+        from engine.sources.locale_boards import sites_for
+
+        served = sites_for(country)
+        log.info(
+            "National boards for %s: %s",
+            country,
+            ", ".join(served) if served else "none shipped yet",
+        )
+    elif location:
+        log.info(
+            "National boards follow the location's country; %r names none, so none are listed.",
+            location,
+        )
     selected = _selected_boards(current)
+    if current is None and country:
+        from engine.sources.locale_boards import sites_for
+
+        selected.update(f"locale_boards:{site}" for site in sites_for(country))
     values = _ask(
         questionary.checkbox(
-            "Which boards do you want to search? Pick from any engine; "
-            "downloaded engines are labeled.",
-            choices=_board_choices(selected),
+            "Which boards do you want to search? Employer boards, national boards, "
+            "and downloaded engines are grouped.",
+            choices=_board_choices(selected, country, location),
         )
     )
     grouped = _group_boards(values)
     for engine, boards in grouped.items():
-        if engine in ("jobspy", "ats") or engine_status(engine)["installed"]:
+        if engine in ("jobspy", "ats", "locale_boards") or engine_status(engine)["installed"]:
             continue
         log.info(
             "%s boards need the %s engine. Install it with: %s",
@@ -1157,7 +1283,11 @@ def _ensure_engine_available(name: str) -> bool:
 
     result = install_engines([name], echo=print, allow_conflicts=bool(warnings)).get(name, {})
     if not result.get("installed"):
-        log.warning("Could not install %s: %s", name, result.get("detail", "unknown error"))
+        log.info(
+            "Optional engine %s was not installed: %s. Sweepy continues without it.",
+            name,
+            result.get("detail") or "unknown error",
+        )
         log.info("Retry with: %s", result.get("command") or install_command([name]))
         return False
     log.info("%s installed.", name)
@@ -1277,48 +1407,192 @@ def _ask_jobdrop(current=None) -> dict:
 
 
 def _ask_openroles(current=None) -> Optional[dict]:
+    from engine.sources import load_openroles_companies
+
     current = current or {}
+    use_seed_lists = bool(current.get("seed_lists", {}).get("enabled", False))
+    use_seed_lists = bool(
+        _ask(
+            questionary.confirm(
+                "Use curated employer lists when you do not name companies?",
+                default=use_seed_lists,
+            )
+        )
+    )
+    seeded = load_openroles_companies() if use_seed_lists else []
+    hint = f"leave blank to use {len(seeded)} curated boards" if seeded else "enter companies to continue"
     raw = _ask(
         questionary.text(
-            "Company slugs, comma-separated (example: figma, stripe, notion; leave blank to skip OpenRoles):",
+            "Company slugs, comma-separated (example: figma, stripe, notion; "
+            f"{hint}; type none to skip):",
             default=", ".join(current.get("companies") or []),
         )
     ) or ""
-    companies = [company.strip() for company in raw.split(",") if company.strip()]
-    if not companies:
-        log.info("No company slugs provided; OpenRoles stays disabled.")
+    if raw.strip().lower() == "none" or (not raw.strip() and not (seeded and use_seed_lists)):
+        log.info("OpenRoles skipped.")
         return None
+    companies = [company.strip() for company in raw.split(",") if company.strip()]
 
     ats = _ask_board_set(
         "openroles", "ATS platforms:", current.get("ats"), DEFAULT_OPENROLES_ATS
     )
+    if not companies:
+        return {"ats": ats, "seed_lists": {"enabled": True}}
     return {"ats": ats, "companies": companies}
 
 
-def _ask_apify(current=None) -> Optional[dict]:
+def _ask_keyed_api(current=None) -> Optional[dict]:
+    """Pick the aggregators to read, showing which ones already have a key."""
+    from engine.adapters.keyed_api_adapter import PROVIDERS, available_providers
+
     current = current or {}
-    token = os.environ.get("APIFY_TOKEN") or current.get("token")
-    if not token:
-        log.warning("APIFY_TOKEN is not set. Add it to the environment, then enable apify again.")
+    ready = set(available_providers())
+    lines = []
+    for name, spec in PROVIDERS.items():
+        state = "ready" if name in ready else "needs " + ", ".join(spec["keys"])
+        lines.append(f"{name} ({spec['label']}: {state})")
+    raw = _ask(
+        questionary.text(
+            "Keyed services, comma-separated ("
+            + "; ".join(lines)
+            + "; leave blank to skip):",
+            default=", ".join(current.get("providers") or []),
+        )
+    ) or ""
+    providers = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    unknown = [name for name in providers if name not in PROVIDERS]
+    if unknown:
+        log.warning("Ignoring unknown keyed service(s): %s", ", ".join(unknown))
+    providers = [name for name in providers if name in PROVIDERS]
+    if not providers:
+        log.info("No keyed service named; the engine stays disabled.")
         return None
-    actor = (
-        _ask(
-            questionary.text(
-                "Apify actor id:",
-                default=str(current.get("actor") or DEFAULT_APIFY_ACTOR),
+    missing = [name for name in providers if name not in ready]
+    if missing:
+        log.warning(
+            "These services have no key in the environment yet, so the sweep will stop "
+            "and name the variable: %s. Set it, or run `sweepy --check-keys`.",
+            ", ".join(missing),
+        )
+    return {"providers": providers}
+
+
+def _ask_ats(current=None) -> dict:
+    """Pick direct employer boards and optional national boards inside ``ats``."""
+    from engine.sources.locale_boards import LOCALE_SITES
+
+    current = current or {}
+    sources = copy.deepcopy(current.get("sources") or {})
+    platforms = dict(current.get("platforms") or {})
+
+    seed_lists = dict(sources.get("seed_lists") or {})
+    seed_lists_enabled = bool(seed_lists.get("enabled", False))
+    current_ats = []
+    for key in _ATS_PLATFORM_KEYS:
+        source = sources.get(key) or {}
+        selected = source.get("enabled") is True or platforms.get(key) is True
+        if seed_lists_enabled and source.get("enabled", True) and platforms.get(key, True):
+            selected = True
+        if selected:
+            current_ats.append(key)
+    for key in ("builtinnyc", "computrabajo"):
+        if (sources.get(key) or {}).get("enabled") is True:
+            current_ats.append(key)
+
+    direct = [key for key in BOARD_CATALOG["ats"] if key != "locale_boards"]
+    selected = _ask(
+        questionary.checkbox(
+            "ATS readers (employer boards need named companies or the optional curated lists):",
+            choices=[
+                questionary.Choice(
+                    _board_choice_label("ats", BOARD_CATALOG["ats"][key]),
+                    value=key,
+                    checked=key in current_ats,
+                )
+                for key in direct
+            ],
+        )
+    )
+    chosen = set(selected or [])
+    for key in direct:
+        block = dict(sources.get(key) or {})
+        block["enabled"] = key in chosen
+        sources[key] = block
+        if key in ("greenhouse", "ashby", "lever", "workable"):
+            platforms[key] = key in chosen
+
+    local = dict(sources.get("locale_boards") or {})
+    turn_on = _ask(
+        questionary.confirm(
+            "Enable national boards (locale_boards) for markets outside the US?",
+            default=bool(local.get("enabled", False)),
+        )
+    )
+    if turn_on:
+        picked = _ask(
+            questionary.checkbox(
+                "National boards to allow (each still runs only in its own country):",
+                choices=[
+                    questionary.Choice(
+                        _locale_choice_label(site, spec),
+                        value=site,
+                        checked=site in (local.get("sites") or []),
+                    )
+                    for site, spec in LOCALE_SITES.items()
+                ],
             )
         )
-        or DEFAULT_APIFY_ACTOR
-    ).strip()
-    return {"token": None, "actor": actor or DEFAULT_APIFY_ACTOR}
+        local["enabled"] = True
+        if picked:
+            local["sites"] = list(picked)
+        else:
+            local.pop("sites", None)
+    else:
+        local["enabled"] = False
+    sources["locale_boards"] = local
+    seed_lists["enabled"] = bool(
+        _ask(
+            questionary.confirm(
+                "Use curated employer lists as a supplement to named boards?",
+                default=seed_lists_enabled,
+            )
+        )
+    )
+    sources["seed_lists"] = seed_lists
+    return {"sources": sources, "platforms": platforms}
+
+
+def _ask_free_api(current=None) -> Optional[dict]:
+    """Pick the public job feeds that run with no key."""
+    current = current or {}
+    defaults = list(current.get("providers") or [])
+    chosen = _ask(
+        questionary.checkbox(
+            "Free public feeds (no key needed; leave all unchecked to keep off):",
+            choices=[
+                questionary.Choice(
+                    _board_choice_label("free_api", label),
+                    value=key,
+                    checked=key in defaults,
+                )
+                for key, label in BOARD_CATALOG["free_api"].items()
+            ],
+        )
+    )
+    if not chosen:
+        log.info("No free feed picked; free_api stays disabled.")
+        return None
+    return {"providers": list(chosen)}
 
 
 _ENGINE_PROMPTS = {
     "jobspy": _ask_jobspy,
+    "ats": _ask_ats,
+    "free_api": _ask_free_api,
+    "keyed_api": _ask_keyed_api,
     "hirehunt": _ask_hirehunt,
     "jobdrop": _ask_jobdrop,
     "openroles": _ask_openroles,
-    "apify": _ask_apify,
 }
 
 
@@ -1345,7 +1619,15 @@ def _ask_engines(current: Optional[dict] = None) -> Optional[dict]:
             log.warning("Keep at least one engine, otherwise a sweep finds nothing.")
 
         keep: List[str] = []
-        config: dict = {"enabled": keep}
+        prior_seed_lists = (
+            (current.get("ats") or {}).get("sources", {}).get("seed_lists") or {}
+        )
+        config: dict = {
+            "enabled": keep,
+            "seed_lists": {
+                "enabled": bool(prior_seed_lists.get("enabled", False)),
+            },
+        }
         for name in selected or []:
             if not _ensure_engine_available(name):
                 continue
@@ -1354,19 +1636,31 @@ def _ask_engines(current: Optional[dict] = None) -> Optional[dict]:
                 keep.append(name)
                 continue
             try:
-                engine_config = prompt(dict(current.get(name) or {}))
+                engine_current = dict(current.get(name) or {})
+                if name == "openroles":
+                    engine_current["seed_lists"] = dict(
+                        (current.get("ats") or {}).get("sources", {}).get("seed_lists") or {}
+                    )
+                engine_config = prompt(engine_current)
             except ValueError as exc:
-                log.warning("%s settings rejected: %s", name, exc)
+                log.info("%s settings rejected: %s", name, exc)
                 continue
             if engine_config is None:
-                log.warning("%s stays disabled.", name)
+                log.info("%s is off.", name)
                 continue
+            if name == "openroles":
+                seed_lists = engine_config.pop("seed_lists", None)
+                if seed_lists:
+                    config["seed_lists"] = seed_lists
             keep.append(name)
             config[name] = engine_config
     except _GoBack:
         return None
 
-    errors = validate_sources({name: config.get(name, {}) for name in keep})
+    # Validate the config a sweep would actually run, so a seeded engine such as
+    # OpenRoles passes with the boards the seed file supplies.
+    preview = normalize_sources({"sources": config}).get("engines") or {}
+    errors = validate_sources({name: preview.get(name, {}) for name in keep})
     for error in errors:
         log.warning("Configuration needs attention: %s", error)
     return config
@@ -1422,7 +1716,11 @@ def _manage_engines() -> None:
                 installed.append(name)
                 log.info("%s installed.", name)
             else:
-                log.warning("Could not install %s: %s", name, result.get("detail"))
+                log.info(
+                    "Optional engine %s was not installed: %s. Sweepy continues without it.",
+                    name,
+                    result.get("detail") or "unknown error",
+                )
                 log.info("Retry with: %s", result.get("command") or install_command([name]))
         if installed:
             log.info(
@@ -1553,6 +1851,19 @@ def _apply_sources(profile_data: Dict, answers: Optional[dict]) -> None:
     for name, config in answers.items():
         if name == "enabled":
             continue
+        if name == "seed_lists":
+            sources[name] = dict(config)
+            continue
+        if name == "ats" and isinstance(config, dict):
+            # `_ask_ats` returns `{sources, platforms}` matching normalize_sources,
+            # so unwrap each native reader into `profile["sources"]` and sync flags.
+            for reader, block in (config.get("sources") or {}).items():
+                sources[reader] = dict(block)
+            if config.get("platforms"):
+                platforms = dict(profile_data.get("platforms") or {})
+                platforms.update(config["platforms"])
+                profile_data["platforms"] = platforms
+            continue
         sources[name] = config
     profile_data["sources"] = sources
 
@@ -1561,10 +1872,13 @@ def _apply_orchestrator(profile_data: Dict, answers: Optional[dict]) -> None:
     if not answers:
         return
     profile_data["cache"] = dict(answers.get("cache") or {})
-    profile_data["orchestrator"] = {
-        "timeout_per_source_seconds": answers.get("timeout_per_source_seconds", 180),
-        "circuit_breaker": dict(answers.get("circuit_breaker") or {}),
-    }
+    # A profile can carry settings the wizard never asks about. Overwriting the
+    # whole block dropped them, so `parallel_engines: false` survived until the
+    # next wizard run and then quietly came back on.
+    existing = dict(profile_data.get("orchestrator") or {})
+    existing["timeout_per_source_seconds"] = answers.get("timeout_per_source_seconds", 180)
+    existing["circuit_breaker"] = dict(answers.get("circuit_breaker") or {})
+    profile_data["orchestrator"] = existing
 
 
 def _build_steps():
@@ -1572,11 +1886,13 @@ def _build_steps():
         _Step("name", "Your name", _ask_name),
         _Step("titles", "Job titles", _ask_titles),
         _Step("location", "Location", _ask_location),
+        _Step("zip", "ZIP or postal code", _ask_zip, context=True),
+        _Step("radius", "Search radius", _ask_radius, context=True),
         _Step("remote_only", "Remote-only roles", _ask_remote_only),
         _Step("include_hybrid", "Hybrid roles", _ask_include_hybrid),
         _Step("resume_path", "Resume path", _ask_resume_path),
         _Step("min_salary", "Minimum salary", _ask_min_salary),
-        _Step("platforms", "Platforms", _ask_platforms),
+        _Step("platforms", "Platforms", _ask_platforms, context=True),
         _Step("custom_platforms", "Custom platforms", _ask_custom_platforms),
         _Step("must_have_skills", "Must-have skills", _ask_skills),
         _Step("formats", "Export formats", _ask_formats),
@@ -1682,7 +1998,17 @@ def _format_orchestrator(value) -> str:
 
 _PLATFORM_KEYS = ("greenhouse", "ashby", "lever", "workable", "aggregators")
 
-_ATS_PLATFORM_KEYS = ("greenhouse", "ashby", "lever", "workable")
+_ATS_PLATFORM_KEYS = (
+    "greenhouse",
+    "ashby",
+    "lever",
+    "workable",
+    "workday",
+    "smartrecruiters",
+    "personio",
+    "recruitee",
+    "rippling",
+)
 
 _ENGINE_BOARD_FIELD = {
     "jobspy": "sites",
@@ -1708,13 +2034,34 @@ def _boards_to_sources(boards: Optional[dict], base_sources: Optional[dict]) -> 
     if jobspy_boards:
         sources["jobspy"] = {**(sources.get("jobspy") or {}), "sites": jobspy_boards}
 
-    for key in ("greenhouse", "ashby", "lever", "workable"):
+    for key in _ATS_PLATFORM_KEYS:
         block = dict(sources.get(key) or {})
         block["enabled"] = key in ats_boards
         sources[key] = block
     builtin = dict(sources.get("builtinnyc") or {})
     builtin["enabled"] = "builtinnyc" in ats_boards
     sources["builtinnyc"] = builtin
+    # Computrabajo serves Latin America only, so the picker's list decides
+    # whether it runs at all; its own country gate decides where.
+    regional = dict(sources.get("computrabajo") or {})
+    regional["enabled"] = "computrabajo" in ats_boards
+    sources["computrabajo"] = regional
+    # Locale boards are off by default, so the picker is the only place a new
+    # profile turns one on. Naming a national board turns the engine on too,
+    # so a profile can pick `reed` without also ticking the group.
+    local = dict(sources.get("locale_boards") or {})
+    local["enabled"] = "locale_boards" in ats_boards
+    site_boards = [
+        str(site).strip().lower()
+        for site in boards.get("locale_boards") or []
+        if str(site).strip().lower() in _locale_board_map()
+    ]
+    if site_boards:
+        local["enabled"] = True
+        local["sites"] = site_boards
+        if "locale_boards" not in ats_boards:
+            ats_boards.append("locale_boards")
+    sources["locale_boards"] = local
 
     enabled: List[str] = []
     if jobspy_boards:
@@ -1731,9 +2078,14 @@ def _boards_to_sources(boards: Optional[dict], base_sources: Optional[dict]) -> 
         sources[engine] = {**(sources.get(engine) or {}), field: selected}
         enabled.append(engine)
 
-    if boards.get("apify"):
-        sources["apify"] = dict(sources.get("apify") or {})
-        enabled.append("apify")
+    # The picker lists free and keyed feeds too, and a tick there names a
+    # provider rather than a board. Without this the selection saved nothing.
+    for engine in ("free_api", "keyed_api"):
+        selected = list(boards.get(engine) or [])
+        if not selected:
+            continue
+        sources[engine] = {**(sources.get(engine) or {}), "providers": selected}
+        enabled.append(engine)
 
     invalid = validate_sources(
         {engine: sources.get(engine, {}) for engine in enabled if engine not in ("jobspy", "ats")}
@@ -1796,9 +2148,42 @@ def _platform_answers(runtime: dict, platforms: dict) -> dict:
     if sites:
         boards["jobspy"] = sites
 
-    ats = [key for key in ("greenhouse", "ashby", "lever", "workable") if platforms.get(key)]
-    if engines["ats"].get("sources", {}).get("builtinnyc", {}).get("enabled", True):
-        ats.append("builtinnyc")
+    ats: list = []
+    if "ats" in runtime["enabled"]:
+        sources = engines["ats"].get("sources") or {}
+        seed_lists_enabled = bool((sources.get("seed_lists") or {}).get("enabled", False))
+        target_fields = {
+            "greenhouse": ("boards",),
+            "ashby": ("orgs",),
+            "lever": ("companies",),
+            "workable": ("slugs",),
+            "smartrecruiters": ("slugs",),
+            "workday": ("boards",),
+            "personio": ("tenants",),
+            "recruitee": ("tenants",),
+            "rippling": ("boards", "slugs"),
+        }
+        for key in _ATS_PLATFORM_KEYS:
+            block = sources.get(key) or {}
+            if "enabled" in block:
+                # A source block wins, because discovery reads it first.
+                on = bool(block.get("enabled")) and platforms.get(key, True)
+            else:
+                # Legacy platform flags imply curated lists; seedless profiles
+                # only select readers that name boards directly.
+                on = bool(platforms.get(key, seed_lists_enabled))
+            has_targets = any(block.get(field) for field in target_fields.get(key, ()))
+            if on and (seed_lists_enabled or has_targets):
+                ats.append(key)
+        if (sources.get("builtinnyc") or {}).get("enabled", False):
+            ats.append("builtinnyc")
+        if (sources.get("computrabajo") or {}).get("enabled", False):
+            ats.append("computrabajo")
+        local = sources.get("locale_boards") or {}
+        if local.get("enabled", False):
+            ats.append("locale_boards")
+            if local.get("sites"):
+                boards["locale_boards"] = list(local["sites"])
     if ats:
         boards["ats"] = ats
 
@@ -1810,9 +2195,34 @@ def _platform_answers(runtime: dict, platforms: dict) -> dict:
         if selected:
             boards[engine] = selected
 
-    if "apify" in runtime["enabled"]:
-        boards["apify"] = ["actor"]
     return boards
+
+
+def _radius_answer_text(search: Dict) -> str:
+    """The wizard's radius answer, such as ``"25 mi"``, or blank.
+
+    The stored key tells the wizard which unit the profile already uses, so an
+    edit keeps miles as miles and kilometres as kilometres. An explicit
+    ``radius_unit`` wins, the way ``swee._radius_request`` reads it.
+    """
+    explicit = str(search.get("radius_unit") or "").strip().lower()
+    if explicit.startswith("k"):
+        pairs = (("radius_km", "km"), ("radius_miles", "km"))
+    elif explicit.startswith("m"):
+        pairs = (("radius_miles", "mi"), ("radius_km", "mi"))
+    else:
+        pairs = (("radius_km", "km"), ("radius_miles", "mi"))
+    for key, unit in pairs:
+        value = search.get(key)
+        if value in (None, ""):
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if number > 0:
+            return f"{number:g} {unit}"
+    return ""
 
 
 def _answers_from_profile(profile_data: Dict) -> Dict:
@@ -1824,12 +2234,14 @@ def _answers_from_profile(profile_data: Dict) -> Dict:
     formats = [f.strip() for f in str(export.get("format", "pdf,csv")).split(",") if f.strip()]
     runtime = normalize_sources(profile_data)
     engine_answers = {"enabled": list(runtime["enabled"])}
-    for name in ("jobspy", "hirehunt", "openroles", "jobdrop", "apify"):
+    for name in ("jobspy", "ats", "free_api", "keyed_api", "hirehunt", "openroles", "jobdrop"):
         engine_answers[name] = copy.deepcopy(runtime["engines"][name])
     return {
         "name": profile_data.get("name", ""),
         "titles": list(search.get("titles") or []),
         "location": search.get("location", ""),
+        "zip": search.get("zip", ""),
+        "radius": _radius_answer_text(search),
         "remote_only": bool(search.get("remote_only")),
         "include_hybrid": bool(search.get("include_hybrid", True)),
         "resume_path": resume.get("path", ""),
@@ -1865,6 +2277,21 @@ def _merge_answers(profile_data: Dict, answers: Dict) -> Dict:
     search = dict(merged.get("search") or {})
     search["titles"] = answers.get("titles") or ["Paralegal"]
     search["location"] = answers.get("location") or "New York, NY"
+    if "zip" in answers:
+        zip_code = str(answers.get("zip") or "").strip()
+        if zip_code:
+            search["zip"] = zip_code
+        else:
+            search.pop("zip", None)
+    if "radius" in answers:
+        radius, unit = _parse_radius_answer(answers.get("radius"))
+        for key in ("radius_miles", "radius_km", "radius_unit"):
+            search.pop(key, None)
+        if radius:
+            unit = unit or _default_radius_unit(search.get("location"))
+            search["radius_miles" if unit == "mi" else "radius_km"] = (
+                int(radius) if float(radius).is_integer() else radius
+            )
     search["remote_only"] = bool(answers.get("remote_only"))
     search["include_hybrid"] = bool(answers.get("include_hybrid"))
     search["min_salary"] = answers.get("min_salary", 0)
@@ -1899,7 +2326,7 @@ def _merge_answers(profile_data: Dict, answers: Dict) -> Dict:
     boards = answers.get("platforms")
     if isinstance(boards, dict):
         ats_boards = list(boards.get("ats") or [])
-        for key in _ATS_PLATFORM_KEYS:
+        for key in ("greenhouse", "ashby", "lever", "workable"):
             platforms[key] = key in ats_boards
         if _normalized_boards(boards) != _normalized_boards(_implied_boards(profile_data)):
             merged["sources"] = _boards_to_sources(boards, merged.get("sources") or {})
@@ -1913,6 +2340,11 @@ def _merge_answers(profile_data: Dict, answers: Dict) -> Dict:
     elif (merged.get("platforms") or {}).get("custom"):
         platforms.pop("custom", None)
     merged["platforms"] = platforms
+
+    sources = dict(merged.get("sources") or {})
+    if "seed_lists" not in sources and not profile_data:
+        sources["seed_lists"] = {"enabled": False}
+    merged["sources"] = sources
 
     if answers.get("sources_dirty"):
         _apply_sources(merged, answers.get("sources"))
@@ -1945,6 +2377,424 @@ def _profile_path(profile_data):
     first_title_slug = re.sub(r'[^a-zA-Z0-9]+', '_', (titles[0] if titles else "custom")).strip('_').lower()
     safe_name = re.sub(r'[^a-zA-Z0-9]+', '_', profile_data["name"]).strip('_').lower()
     return f"profiles/{safe_name}_{first_title_slug}.yaml"
+
+
+# ─── Headless interviews ──────────────────────────────────────────────────────
+# `_build_steps()` is the interview. The table below gives every step the shape a
+# caller without a terminal needs: the profile field it writes, the JSON answer
+# type, and one line of guidance. A step with no entry raises at call time, and
+# tests/test_mcp_interview.py holds the two lists to each other.
+
+_INTERVIEW_TYPES = {
+    "name": ("text", "name", "Full name. It prints in the report header."),
+    "titles": (
+        "list",
+        "search.titles",
+        "One entry per target title. Each title runs as its own query.",
+    ),
+    "location": (
+        "text",
+        "search.location",
+        "City, country, or city and state, such as 'London, United Kingdom'.",
+    ),
+    "zip": (
+        "text",
+        "search.zip",
+        "ZIP or postal code for the radius filter. The bundled table covers the "
+        "United States; other countries need one build step, and a missing code "
+        "falls back to the named city. A blank answer skips it.",
+    ),
+    "radius": (
+        "text",
+        "search.radius_miles or search.radius_km",
+        "Distance around the ZIP or the named city, such as '25 mi' or '40 km'. "
+        "Miles in the US unless the answer names km, and blank keeps the city "
+        "alone.",
+    ),
+    "remote_only": ("boolean", "search.remote_only", "True keeps 100% remote postings only."),
+    "include_hybrid": ("boolean", "search.include_hybrid", "True keeps hybrid postings."),
+    "resume_path": ("text", "resume.path", "Path to the resume PDF or DOCX."),
+    "min_salary": (
+        "integer",
+        "search.min_salary",
+        "Annual salary floor. 0 turns the filter off.",
+    ),
+    "platforms": (
+        "boards",
+        "sources",
+        "Boards to search, per engine, such as {\"ats\": [\"greenhouse\"]}. A list of "
+        "'engine:board' strings also works.",
+    ),
+    "custom_platforms": (
+        "object_list",
+        "platforms.custom",
+        "Custom platforms, each with a name and a domain.",
+    ),
+    "must_have_skills": (
+        "list",
+        "resume.must_have_skills",
+        "Keywords to prioritize. An empty list extracts them from the resume.",
+    ),
+    "formats": ("choice_list", "export.format", "Any of pdf, csv, and json."),
+    "job_tracking": ("boolean", "export.tracking", "True adds the job-tracking CSV columns."),
+    "tracks": (
+        "object_list",
+        "resume.tracks",
+        "Resume tracks, each with a name and optional path, color, and route_keywords.",
+    ),
+    "portfolio": (
+        "object",
+        "portfolio",
+        "Portfolio sources, each with a track, url, path, or pieces, plus pieces_per_card.",
+    ),
+    "debug": ("boolean", "debug", "True writes rotating debug logs under logs/."),
+}
+
+_INTERVIEW_CHOICES = {"formats": ["pdf", "csv", "json"]}
+
+_INTERVIEW_REQUIRED = ("name", "titles", "location", "resume_path")
+
+# What a new profile searches when it names no `sources` block. National boards
+# for its selected country join this set when the platform picker opens.
+_FRESH_BOARDS = {"jobspy": list(DEFAULT_JOBSPY_SITES)}
+
+_TRUE_WORDS = ("1", "true", "yes", "on")
+_FALSE_WORDS = ("0", "false", "no", "off", "")
+
+
+def _interview_defaults(profile_data: Optional[Dict] = None) -> Dict:
+    """Seed the interview from a saved profile, or with a new profile's boards."""
+    defaults = _answers_from_profile(profile_data or {})
+    if not profile_data:
+        defaults["platforms"] = copy.deepcopy(_FRESH_BOARDS)
+    return defaults
+
+
+def interview_questions(profile_data: Optional[Dict] = None) -> List[Dict]:
+    """Return the profile interview as JSON-ready questions, in the wizard's order.
+
+    The answer key is the step id, so a caller collects answers and hands them
+    back to :func:`profile_from_interview` unchanged. ``default`` carries the
+    saved value from ``profile_data``, or the value a new profile starts with.
+    """
+    defaults = _interview_defaults(profile_data)
+    questions = []
+    for step in _build_steps():
+        kind, field, hint = _INTERVIEW_TYPES[step.key]
+        question = {
+            "id": step.key,
+            "label": step.label,
+            "writes_to": field,
+            "answer_type": kind,
+            "hint": hint,
+            "required": step.key in _INTERVIEW_REQUIRED,
+            "default": copy.deepcopy(defaults.get(step.key)),
+        }
+        if kind == "boards":
+            question["choices"] = {
+                engine: sorted(boards) for engine, boards in BOARD_CATALOG.items()
+            }
+        elif step.key in _INTERVIEW_CHOICES:
+            question["choices"] = list(_INTERVIEW_CHOICES[step.key])
+        questions.append(question)
+    return questions
+
+
+def _answer_text(value, label: str) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list, tuple)):
+        raise ValueError(f"{label} must be a string")
+    return str(value).strip().strip('"')
+
+
+def _answer_list(value, label: str) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, (list, tuple)):
+        return [str(part).strip() for part in value if str(part).strip()]
+    raise ValueError(f"{label} must be a list or a comma-separated string")
+
+
+def _answer_bool(value, label: str) -> bool:
+    if type(value) is bool:
+        return value
+    text = str(value).strip().lower()
+    if text in _TRUE_WORDS:
+        return True
+    if text in _FALSE_WORDS:
+        return False
+    raise ValueError(f"{label} must be true or false: {value!r}")
+
+
+def _answer_salary(value, label: str = "min_salary") -> int:
+    if value in (None, ""):
+        return 0
+    if type(value) is int:
+        parsed = value
+    else:
+        parsed = _parse_salary(str(value))
+    if parsed is None or parsed < 0:
+        raise ValueError(f"{label} must be a number such as 65000 or 65k: {value!r}")
+    return parsed
+
+
+_RADIUS_UNIT_WORDS = re.compile(r"\b(kilometres?|kilometers?|kms?|miles?|mi)\b")
+
+
+def _parse_radius_answer(value) -> tuple:
+    """Read ``25``, ``"25 mi"``, or ``"40 km"`` as ``(number, unit)``.
+
+    The unit comes back blank when the answer names none, so the caller picks
+    the country's own unit instead of guessing.
+    """
+    text = str(value or "").strip().lower()
+    if not text:
+        return 0.0, ""
+    match = re.search(r"\d+(?:[.,]\d+)?", text)
+    if match is None:
+        raise ValueError(f"radius must be a distance such as 25 or 40 km: {value!r}")
+    number = float(match.group().replace(",", "."))
+    unit_match = _RADIUS_UNIT_WORDS.search(text)
+    unit = ""
+    if unit_match:
+        unit = "km" if unit_match.group().startswith("k") else "mi"
+    if number <= 0:
+        return 0.0, ""
+    return number, unit
+
+
+def _default_radius_unit(location: object) -> str:
+    """``mi`` in the United States, ``km`` everywhere else.
+
+    The parsed place settles a city name such as ``NYC`` that carries no
+    country token, and ``country_for_search`` covers the rest. The result
+    matches what ``swee._radius_request`` does with a profile that names no
+    unit.
+    """
+    parsed = normalize_location(location)
+    country = parsed["country"] or country_for_search(location)
+    return "mi" if country == "US" else "km"
+
+
+def _answer_radius(value, label: str = "radius") -> str:
+    """Validate an interview radius answer and return it as ``"25 mi"``."""
+    text = _answer_text(value, label)
+    if not text:
+        return ""
+    number, unit = _parse_radius_answer(text)
+    return f"{number:g} {unit}".strip()
+
+
+def _answer_formats(value, label: str = "formats") -> List[str]:
+    formats = _answer_list(value, label)
+    if not formats:
+        raise ValueError(
+            f"{label} must name at least one of: " + ", ".join(_INTERVIEW_CHOICES["formats"])
+        )
+    supported = _INTERVIEW_CHOICES["formats"]
+    unknown = [item for item in formats if item.lower() not in supported]
+    if unknown:
+        raise ValueError(f"{label} has unsupported value(s): " + ", ".join(unknown))
+    chosen: List[str] = []
+    for item in formats:
+        if item.lower() not in chosen:
+            chosen.append(item.lower())
+    return chosen
+
+
+def normalize_boards(value, label: str = "platforms") -> Dict[str, List[str]]:
+    """Read board picks as ``{engine: [board]}`` or as ``engine:board`` strings."""
+    if value is None:
+        return {}
+    locale_boards = _locale_board_map()
+    if isinstance(value, dict):
+        grouped: Dict[str, List[str]] = {}
+        for engine, boards in value.items():
+            name = str(engine).strip().lower()
+            valid = locale_boards if name == "locale_boards" else BOARD_CATALOG.get(name)
+            if valid is None:
+                raise ValueError(f"{label} names an unknown engine: {engine!r}")
+            if isinstance(boards, str):
+                boards = [boards]
+            if not isinstance(boards, (list, tuple)):
+                raise ValueError(f"{label}.{name} must be a list of board ids")
+            canonical = {key.lower(): key for key in valid}
+            chosen = []
+            for board in boards:
+                key = canonical.get(str(board).strip().lower())
+                if key is None:
+                    raise ValueError(f"{label}.{name} has an unknown board: {board!r}")
+                chosen.append(key)
+            grouped[name] = chosen
+        return grouped
+    if isinstance(value, (list, tuple)):
+        grouped = {}
+        for item in value:
+            engine, separator, board = str(item).partition(":")
+            if not separator:
+                raise ValueError(f"{label} entries must look like 'engine:board': {item!r}")
+            for name, chosen in normalize_boards({engine: [board]}, label).items():
+                grouped.setdefault(name, []).extend(chosen)
+        return grouped
+    raise ValueError(
+        f"{label} must be an object of board lists or a list of 'engine:board' strings"
+    )
+
+
+def normalize_custom_platforms(value, label: str = "custom_platforms") -> List[Dict]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [part for part in value.split(",") if part.strip()]
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{label} must be a list")
+    entries = []
+    for index, entry in enumerate(value, start=1):
+        where = f"{label}[{index}]"
+        if isinstance(entry, str):
+            name, separator, domain = entry.partition(":")
+            if not separator:
+                raise ValueError(f"{where} must look like 'Name:domain.com'")
+            entry = {"name": name, "domain": domain}
+        if not isinstance(entry, dict):
+            raise ValueError(f"{where} must be an object with a name and a domain")
+        unknown = set(entry) - {"name", "domain", "enabled"}
+        if unknown:
+            raise ValueError(f"{where} has unsupported field(s): " + ", ".join(sorted(unknown)))
+        name = str(entry.get("name") or "").strip()
+        domain = str(entry.get("domain") or "").strip().lower()
+        if not name or not domain:
+            raise ValueError(f"{where} needs a name and a domain")
+        entries.append(
+            {"name": name, "domain": domain, "enabled": bool(entry.get("enabled", True))}
+        )
+    return entries
+
+
+def _answer_tracks(value, label: str = "tracks") -> List[Dict]:
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{label} must be a list")
+    tracks = []
+    seen = set()
+    for index, entry in enumerate(value, start=1):
+        where = f"{label}[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{where} must be an object")
+        unknown = set(entry) - {"name", "path", "color", "route_keywords"}
+        if unknown:
+            raise ValueError(f"{where} has unsupported field(s): " + ", ".join(sorted(unknown)))
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            raise ValueError(f"{where}.name must be a non-empty string")
+        if name.lower() in seen:
+            raise ValueError(f"{where}.name repeats an earlier track: {name!r}")
+        seen.add(name.lower())
+        color = str(entry.get("color") or "").strip() or "#1D4ED8"
+        if not is_valid_color(color):
+            raise ValueError(f"{where}.color must be a hex code or a color name: {color!r}")
+        keywords = entry.get("route_keywords") or []
+        if isinstance(keywords, str):
+            keywords = keywords.split(",")
+        if not isinstance(keywords, (list, tuple)):
+            raise ValueError(f"{where}.route_keywords must be a list")
+        tracks.append(
+            {
+                "name": name,
+                "color": color,
+                "path": _answer_text(entry.get("path"), f"{where}.path").replace("\\", "/"),
+                "route_keywords": [
+                    str(keyword).strip() for keyword in keywords if str(keyword).strip()
+                ],
+            }
+        )
+    return tracks
+
+
+def _answer_portfolio(value, track_names, label: str = "portfolio") -> Dict:
+    if value in (None, {}, [], ""):
+        return {}
+    try:
+        return normalize_portfolio(value, track_names)
+    except ValueError as exc:
+        raise ValueError(f"{label}: {exc}") from exc
+
+
+def answers_from_interview(answers: Dict, profile_data: Optional[Dict] = None) -> Dict:
+    """Validate interview answers and return the wizard's own answer shape.
+
+    Unknown keys fail instead of being dropped, so a misspelled id cannot cost a
+    user their answer. Every optional answer keeps the wizard's default.
+    """
+    if not isinstance(answers, dict):
+        raise ValueError("answers must be an object keyed by question id")
+    unknown = sorted(set(answers) - set(_INTERVIEW_TYPES))
+    if unknown:
+        raise ValueError(
+            "Unknown interview question id(s): "
+            + ", ".join(unknown)
+            + ". Call profile_interview_questions for the full list."
+        )
+
+    prepared = _interview_defaults(profile_data)
+    # Tracks first: a portfolio entry may name one of them.
+    if "tracks" in answers:
+        prepared["tracks"] = _answer_tracks(answers["tracks"])
+    if "portfolio" in answers:
+        track_names = [track["name"] for track in prepared.get("tracks") or []]
+        prepared["portfolio"] = _answer_portfolio(answers["portfolio"], track_names)
+    if "platforms" in answers:
+        prepared["platforms"] = normalize_boards(answers["platforms"])
+    if "custom_platforms" in answers:
+        prepared["custom_platforms"] = normalize_custom_platforms(answers["custom_platforms"])
+
+    for key, value in answers.items():
+        if key in ("tracks", "portfolio", "platforms", "custom_platforms"):
+            continue
+        if key in ("remote_only", "include_hybrid", "job_tracking", "debug"):
+            prepared[key] = _answer_bool(value, key)
+        elif key in ("titles", "must_have_skills"):
+            prepared[key] = _answer_list(value, key)
+        elif key == "formats":
+            prepared[key] = _answer_formats(value)
+        elif key == "min_salary":
+            prepared[key] = _answer_salary(value)
+        elif key == "radius":
+            prepared[key] = _answer_radius(value)
+        elif key == "resume_path":
+            prepared[key] = _answer_text(value, key).replace("\\", "/")
+        else:
+            prepared[key] = _answer_text(value, key)
+
+    missing = [
+        key
+        for key in _INTERVIEW_REQUIRED
+        if not (prepared.get(key) if key == "titles" else str(prepared.get(key) or "").strip())
+    ]
+    if missing:
+        raise ValueError("The interview needs " + ", ".join(missing))
+    return prepared
+
+
+def profile_from_interview(answers: Dict, profile_data: Optional[Dict] = None) -> Dict:
+    """Build a profile from interview answers, shaped exactly as the wizard saves it.
+
+    Pass ``profile_data`` to update a saved profile: answers the caller omits keep
+    their saved values, and sections the interview never asks about survive.
+    """
+    prepared = answers_from_interview(answers, profile_data)
+    if profile_data:
+        return _merge_answers(profile_data, prepared)
+    return _build_profile(prepared)
+
+
+def boards_to_sources(boards: Optional[dict], base_sources: Optional[dict] = None) -> dict:
+    """Turn a board selection into a ``sources`` block, keeping unrelated keys."""
+    return _boards_to_sources(boards, base_sources)
 
 
 MENU_RUN = "Run a sweep"

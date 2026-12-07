@@ -1,0 +1,25 @@
+# Auto-harvested smartrecruiters slugs (separate from curated seeds).
+# Lines starting with '#' are ignored.
+lyra
+asml1
+bostonuniversity1
+chartercommunications1
+columbiauniversity1
+cslplasma1
+blackstone1
+cityofnewyork
+comcast1
+conocophillips1
+cummins1
+kelly1
+labcorp1
+marriott1
+mayoclinic1
+nychealthhospitals
+sutterhealth
+sysco1
+target1
+universityofsouthflorida
+ups1
+vanderbilt1
+vanguard1

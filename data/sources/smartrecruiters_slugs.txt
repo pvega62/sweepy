@@ -1,0 +1,40 @@
+# SmartRecruiters company identifiers (one per line). Lines starting with '#' are ignored.
+# Fetch endpoint: https://api.smartrecruiters.com/v1/companies/{slug}/postings
+# To extend, copy the identifier from the employer's careers URL:
+#   https://jobs.smartrecruiters.com/{slug}
+#
+# The API answers 200 for a wrong slug and reports `totalFound: 0`, so a zero
+# here means the identifier is wrong, not that the employer stopped hiring.
+# Re-check a slug before adding it:
+#   curl "https://api.smartrecruiters.com/v1/companies/SLUG/postings?limit=1"
+#
+# Every entry below answered with postings on 2026-12-01. The platform skews
+# toward employers with large hourly and field workforces, which is why it
+# earns a place next to the tech-heavy seed lists.
+
+# Inspection, testing, certification, and logistics
+SGS
+
+# Security officers, guards, and site supervision
+Securitas
+
+# Food service, facilities, and support services in hospitals and campuses
+Aramark
+Sodexo
+
+# Hotels, hospitality, and housekeeping
+Accor
+
+# Australia: 2 of 3 postings sat in Australia on 2026-12-01.
+CottonOn       # 2 of 3 postings in Australia, AU
+
+# Global multinationals (verified live 2026-12-02)
+BoschGroup     # 5164 postings, global, ALL
+Eurofins       # 2669 postings, global, ALL
+
+# Education and healthcare (verified live 2026-12-02). This platform reaches the
+# employers with the largest hourly workforces, which is why the two biggest
+# charter networks in the country answer here and on no other reader.
+kipp                # 621 postings, charter school network, US
+uncommonschools     # 119 postings, charter school network, US
+priviahealth        #  33 postings, physician group, US

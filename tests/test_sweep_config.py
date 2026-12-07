@@ -1,5 +1,6 @@
 import pandas as pd
 
+from engine.config import _apply_orchestrator
 from engine.engine_defaults import DEFAULT_JOBDROP_SITES, DEFAULT_JOBSPY_SITES
 from engine.normalize import COMMON_COLUMNS, dedupe, normalize_all, to_common
 from engine.sweep_config import (
@@ -26,6 +27,35 @@ def test_legacy_sites_list_is_preserved():
     assert runtime["engines"]["jobspy"]["sites"] == ["indeed"]
 
 
+def test_seed_lists_are_off_for_new_profiles_but_named_boards_run():
+    from engine.sweep_config import normalize_sources
+
+    seedless = normalize_sources({"search": {"location": "London, United Kingdom"}})
+    assert seedless["engines"]["ats"]["sources"]["seed_lists"]["enabled"] is False
+    assert "ats" in seedless["enabled"]
+
+    named = normalize_sources(
+        {"sources": {"greenhouse": {"boards": ["example"]}}}
+    )
+    assert "ats" in named["enabled"]
+    assert named["engines"]["ats"]["sources"]["seed_lists"]["enabled"] is False
+
+
+def test_seedless_openroles_requires_explicit_companies():
+    runtime = normalize_sources(
+        {
+            "sources": {
+                "enabled": ["openroles"],
+                "seed_lists": {"enabled": False},
+            }
+        }
+    )
+
+    assert "openroles" in runtime["enabled"]
+    errors = validate_sources({"openroles": runtime["engines"]["openroles"]})
+    assert errors and "companies" in errors[0]
+
+
 def test_enabled_list_preserves_order():
     runtime = normalize_sources(
         {"sources": {"enabled": ["openroles", "jobspy"], "openroles": {"companies": ["figma"]}}}
@@ -46,24 +76,41 @@ def test_unknown_engine_warns_and_is_dropped(caplog):
     assert "Unknown job engine" in caplog.text
 
 
-def test_auto_enable_requires_optional_engine_inputs():
-    runtime = normalize_sources({"sources": {"openroles": {"enabled": True}, "apify": {"enabled": True}}})
+def test_auto_enable_reads_the_openroles_seed_file():
+    runtime = normalize_sources({"sources": {"openroles": {"enabled": True}}})
+    assert "openroles" in runtime["enabled"]
+    assert runtime["engines"]["openroles"]["companies"]
+
+
+def test_auto_enable_declines_openroles_with_an_explicit_empty_list():
+    runtime = normalize_sources(
+        {"sources": {"openroles": {"enabled": True, "companies": []}}}
+    )
     assert "openroles" not in runtime["enabled"]
-    assert "apify" not in runtime["enabled"]
+    assert runtime["enabled"] == ["jobspy"]
 
 
-def test_optional_engines_auto_enable_with_inputs(monkeypatch):
-    monkeypatch.setenv("APIFY_TOKEN", "token")
+def test_optional_engines_auto_enable_with_inputs():
     runtime = normalize_sources(
         {
             "sources": {
                 "openroles": {"enabled": True, "companies": ["figma"]},
-                "apify": {"enabled": True, "token": "token"},
             }
         }
     )
     assert "openroles" in runtime["enabled"]
-    assert "apify" in runtime["enabled"]
+
+
+def test_apify_is_gone():
+    """A paid engine has no place in a free tool. Its LinkedIn actor was
+    redundant: JobSpy reads LinkedIn without a key."""
+    from engine.adapters import ADAPTERS
+    from engine.engines import ENGINE_CATALOG
+    from engine.sweep_config import normalize_sources
+
+    assert "apify" not in ADAPTERS
+    assert "apify" not in ENGINE_CATALOG
+    assert "apify" not in normalize_sources({})["engines"]
 
 
 def test_cache_and_orchestrator_defaults():
@@ -85,6 +132,35 @@ def test_cache_and_orchestrator_overrides():
     assert runtime["orchestrator"]["timeout_per_source_seconds"] == 30
     assert runtime["orchestrator"]["circuit_breaker"]["failure_threshold"] == 5
     assert runtime["orchestrator"]["circuit_breaker"]["cooldown_seconds"] == 5
+
+
+def test_the_overlap_switch_reaches_the_runtime():
+    """`parallel_engines` and the stagger survive normalization.
+
+    Both are read from `runtime["orchestrator"]`, so a key that normalization
+    dropped would make the profile setting do nothing.
+    """
+    runtime = normalize_sources(
+        {"orchestrator": {"parallel_engines": False, "engine_stagger_seconds": 0}}
+    )
+
+    assert runtime["orchestrator"]["parallel_engines"] is False
+    assert runtime["orchestrator"]["engine_stagger_seconds"] == 0
+
+
+def test_the_wizard_keeps_an_orchestrator_setting_it_does_not_ask_about():
+    """The orchestrator step writes four answers, not the whole block."""
+    profile = {"orchestrator": {"parallel_engines": False, "engine_stagger_seconds": 0}}
+
+    _apply_orchestrator(
+        profile,
+        {"timeout_per_source_seconds": 45, "circuit_breaker": {"failure_threshold": 2}},
+    )
+
+    assert profile["orchestrator"]["parallel_engines"] is False
+    assert profile["orchestrator"]["engine_stagger_seconds"] == 0
+    assert profile["orchestrator"]["timeout_per_source_seconds"] == 45
+    assert profile["orchestrator"]["circuit_breaker"] == {"failure_threshold": 2}
 
 
 def test_history_defaults():
@@ -137,7 +213,7 @@ def test_validate_sources_accepts_valid_config():
 
 def test_enabled_engine_names_helper():
     assert enabled_engine_names({"sources": {"enabled": ["jobdrop"]}}) == ["jobdrop"]
-    assert enabled_engine_names({}) == ["jobspy", "ats"]
+    assert enabled_engine_names({}) == ["jobspy"]
 
 
 def test_jobdrop_defaults_are_documented_sites():

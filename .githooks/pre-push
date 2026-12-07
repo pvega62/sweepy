@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# On Windows a Microsoft Store app-execution alias can shadow the real interpreter
+# with a stub that exits 9009, so pick the first interpreter that actually runs.
+find_python() {
+    local candidate
+    for candidate in python python3 "py -3"; do
+        # shellcheck disable=SC2086
+        if $candidate -c "import sys" >/dev/null 2>&1; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+PY="$(find_python)" || PY=""
+if [ -z "$PY" ]; then
+    echo "pre-push: no working Python interpreter found (tried: python, python3, py -3)." >&2
+    echo "pre-push: install Python and put it on PATH, or run 'git push --no-verify'." >&2
+    exit 1
+fi
+
+echo "Running Ruff..."
+# shellcheck disable=SC2086
+$PY -m ruff check .
+
+echo "Running the test suite..."
+# shellcheck disable=SC2086
+$PY -m pytest -q \
+    --cov=swee \
+    --cov=server \
+    --cov=engine.scorer \
+    --cov-report=term

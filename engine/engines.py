@@ -61,9 +61,66 @@ ENGINE_CATALOG: Dict[str, EngineInfo] = {
         spec=None,
         core=True,
         blurb="Employer boards read directly, no third-party library",
-        scrapes=("Greenhouse", "Ashby", "Lever", "Workable", "Built In NYC"),
+        scrapes=(
+            "Greenhouse",
+            "Ashby",
+            "Lever",
+            "Workable",
+            "Workday",
+            "Built In NYC",
+            "Computrabajo",
+            "SmartRecruiters",
+            "Personio",
+            "Recruitee",
+            "Rippling",
+            "Locale boards",
+        ),
         regions="Global",
-        notes="Ships with Sweepy. Uses the curated seed lists in data/sources/.",
+        notes=(
+            "Ships with Sweepy. Uses the curated seed lists in data/sources/. "
+            "Workday boards are read through the JSON their careers page fetches, "
+            "so every seed line was verified live before it shipped. Locale boards "
+            "name the national job site a market reads, such as MyCareersFuture, "
+            "Arbeitsagentur Jobsuche, Reed, Job Bank, and Bayt; each stays off "
+            "until a profile turns it on."
+        ),
+    ),
+    "free_api": EngineInfo(
+        name="free_api",
+        package=None,
+        module=None,
+        spec=None,
+        core=True,
+        blurb="Six public job feeds read with no key, no account, and no proxy",
+        scrapes=(
+            "Remotive",
+            "RemoteOK",
+            "Arbeitnow",
+            "Jobicy",
+            "Himalayas",
+            "Working Nomads",
+        ),
+        regions="Remote, worldwide",
+        notes=(
+            "Ships with Sweepy and stays off until a profile names its feeds. "
+            "Measured 2026-12-01: 542 postings read, none matched a technical-writer "
+            "or warehouse title; remote engineering and design titles did match."
+        ),
+    ),
+    "keyed_api": EngineInfo(
+        name="keyed_api",
+        package=None,
+        module=None,
+        spec=None,
+        core=True,
+        blurb="Job aggregators that issue a free key, read from an environment variable",
+        scrapes=("Adzuna", "Jooble", "USAJobs", "Findwork"),
+        regions="US, UK, EU, India, worldwide",
+        notes=(
+            "Ships with Sweepy and stays off until an environment variable holds a key. "
+            "Adzuna covers 16 countries with salary ranges, Jooble syndicates thousands of "
+            "boards, USAJobs holds every federal opening, Findwork indexes remote roles."
+        ),
     ),
     "hirehunt": EngineInfo(
         name="hirehunt",
@@ -95,11 +152,14 @@ ENGINE_CATALOG: Dict[str, EngineInfo] = {
         module="openroles",
         spec="openroles>=0.1.2,<0.2",
         core=False,
-        blurb="Reads public ATS JSON from boards you name",
+        blurb="Reads public ATS JSON from a curated board list or the boards you name",
         scrapes=("Greenhouse", "Lever", "Ashby", "Workday"),
         regions="Global",
-        needs=("companies",),
-        notes="Requires company slugs when enabled; reads only the boards you name. No key needed.",
+        needs=(),
+        notes=(
+            "Reads the curated boards in data/sources/openroles_companies.txt when a "
+            "profile names none, or the company slugs you name. No key needed."
+        ),
     ),
     "jobdrop": EngineInfo(
         name="jobdrop",
@@ -153,18 +213,6 @@ ENGINE_CATALOG: Dict[str, EngineInfo] = {
         ),
         conflict_packages=("curl-cffi",),
     ),
-    "apify": EngineInfo(
-        name="apify",
-        package="apify-client",
-        module="apify_client",
-        spec="apify-client>=3.3,<4",
-        core=False,
-        blurb="Managed actors that handle proxies and CAPTCHAs for you",
-        scrapes=("Actor-dependent; the default actor reads LinkedIn",),
-        regions="Global",
-        needs=("APIFY_TOKEN",),
-        notes="Paid service. Set APIFY_TOKEN before enabling.",
-    ),
 }
 
 
@@ -187,7 +235,28 @@ BOARD_CATALOG: Dict[str, Dict[str, str]] = {
         "ashby": "Ashby",
         "lever": "Lever",
         "workable": "Workable",
+        "workday": "Workday",
+        "smartrecruiters": "SmartRecruiters",
+        "personio": "Personio",
+        "recruitee": "Recruitee",
+        "rippling": "Rippling",
         "builtinnyc": "Built In NYC",
+        "computrabajo": "Computrabajo",
+        "locale_boards": "Locale boards",
+    },
+    "free_api": {
+        "remotive": "Remotive",
+        "remoteok": "RemoteOK",
+        "arbeitnow": "Arbeitnow",
+        "jobicy": "Jobicy",
+        "himalayas": "Himalayas",
+        "working_nomads": "Working Nomads",
+    },
+    "keyed_api": {
+        "adzuna": "Adzuna",
+        "jooble": "Jooble",
+        "usajobs": "USAJobs",
+        "findwork": "Findwork",
     },
     "hirehunt": {
         "linkedin": "LinkedIn",
@@ -244,9 +313,6 @@ BOARD_CATALOG: Dict[str, Dict[str, str]] = {
         "careerbuilder": "CareerBuilder",
         "handshake": "Handshake",
     },
-    "apify": {
-        "actor": "LinkedIn via Apify actor",
-    },
 }
 
 
@@ -259,6 +325,11 @@ def _capabilities(name: str) -> dict:
         "user_agent": adapter.supports_user_agent,
         "descriptions": adapter.supports_description_toggle,
     }
+
+
+def engine_capabilities(name: str) -> dict:
+    """Report what one engine's adapter can honor, such as proxies."""
+    return _capabilities(name)
 
 
 def catalog_names() -> List[str]:
@@ -385,7 +456,10 @@ def conflict_warnings(names: Optional[Sequence[str]]) -> List[str]:
         if info is None or not _conflicts_present(info):
             continue
         blockers = [other for other in info.conflicts if engine_status(other)["installed"]]
-        warnings.append(f"{info.name} conflicts with {', '.join(blockers)}: {info.conflict_note}")
+        warnings.append(
+            f"Optional engine {info.name} conflicts with {', '.join(blockers)}: "
+            f"{info.conflict_note}"
+        )
     return warnings
 
 

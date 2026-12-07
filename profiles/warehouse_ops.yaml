@@ -1,0 +1,129 @@
+# Warehouse operations — a non-tech starting profile.
+#
+# This file exists to prove Sweepy works outside tech. It names a sector, not a
+# title list, so the catalogue supplies seven search titles and thirty-eight
+# recognized role names. Edit `search.sectors` to switch fields: 53 is
+# transportation and material moving, 51 is production, 43 is office support.
+#
+# What to expect: supervisors, leads, and planners publish on LinkedIn and on
+# company boards, so this profile finds those. Hourly picker and packer work
+# posts on Indeed, ZipRecruiter, and Snagajob, and those three forbid automated
+# reading. The sweep log names each one it could not read rather than returning
+# a quiet zero.
+name: Patches Malone
+
+search:
+  # Runs data/sectors/53.yaml. Stack codes with `sectors: ["53", "51"]`.
+  sectors: ["53"]
+
+  location: "New York, NY"
+  # 25 miles around Long Island City covers all five boroughs plus Newark,
+  # Elizabeth, and the Meadowlands warehouse belt.
+  zip: "10032"
+  radius_miles: 25
+
+  remote_only: false
+  include_hybrid: true
+  min_salary: 55000
+
+  # Seven titles fit the default budget of twelve, so nothing is capped here.
+  # Raise this only if you stack several sectors.
+  max_queries: 12
+
+  # Optional. Keep the shifts this schedule can cover, and rule out a credential
+  # you do not hold. Sweepy reads the title and the body; a posting that names no
+  # shift stays, and a filter that would empty the sweep backs out and says so.
+  # Leave these commented to sweep every shift.
+  # shifts: [first, second]
+  # credentials_excluded: [CDL-A]
+
+resume:
+  # Optional. Leave empty and scoring runs on the skills below, so the profile
+  # works on a fresh checkout with no PDF on disk. Point this at a resume to
+  # score against its actual language.
+  path: ""
+  must_have_skills:
+    - Warehouse Management System
+    - Inventory Control
+    - Cycle Counts
+    - Shipping and Receiving
+    - Forklift
+    - OSHA 30
+    - CDL-A
+    - Cross-Docking
+  keywords_weight: 1.5
+  synonyms:
+    - ["WMS", "warehouse management system"]
+    - ["forklift", "fork lift", "powered industrial truck"]
+    - ["shipping and receiving", "receiving and shipping", "inbound and outbound"]
+    - ["cycle counts", "cycle counting", "inventory counts"]
+    - ["distribution center", "distribution centre", "DC"]
+    - ["third-party logistics", "3PL", "3pl"]
+
+sources:
+  seed_lists:
+    enabled: true
+  jobspy:
+    # LinkedIn carries most supervision roles. Indeed and ZipRecruiter block
+    # this machine at the moment; the report records that as a gap.
+    linkedin: true
+    indeed: true
+    glassdoor: true
+    zip_recruiter: true
+    fetch_descriptions: true
+
+  # SmartRecruiters carries employers with large field and hourly workforces.
+  # ``country: us`` skips overseas postings before fetching any descriptions.
+  smartrecruiters:
+    enabled: true
+    slugs: []           # uses the curated list because this profile opts in above
+    country: us
+
+  # Verified live on 2026-12-01: each board answers and lists operations roles.
+  greenhouse:
+    enabled: true
+    boards: ["flexport", "project44", "instacart"]
+    discovery: standard
+
+  # The bundled lists for these readers add requests without warehouse postings.
+  # Add named employer boards and enable the reader when you have slugs to add.
+  # Workday is the same story: its 36 American seeds hold no distribution
+  # employer, so this profile names no board and the reader stays off.
+  ashby:
+    enabled: false
+  lever:
+    enabled: false
+  workable:
+    enabled: false
+  workday:
+    enabled: false
+  builtinnyc:
+    enabled: false
+
+  # Personio and Recruitee seed European employers, so they would only log a
+  # zero. Rippling's one US board lists software roles and returns no body text.
+  # Computrabajo serves Latin America, and no locale board covers the US.
+  personio:
+    enabled: false
+  recruitee:
+    enabled: false
+  rippling:
+    enabled: false
+  computrabajo:
+    enabled: false
+  locale_boards:
+    enabled: false
+
+report:
+  style: cards
+  cards_per_page: 6
+  max_cards: 24
+  destinations: []
+  # One search link per blocked channel, with the titles and the radius already
+  # applied: Indeed, ZipRecruiter, GovernmentJobs, Snagajob, and Craigslist.
+  handoff: true
+
+export:
+  format: pdf,csv,json
+  output_dir: results
+  tracking: true

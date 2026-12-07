@@ -1,0 +1,97 @@
+# 27 — Arts, Design, Entertainment, Sports, and Media
+# The group the technical-writer profile belongs to, made explicit.
+sector: "27"
+name: Arts, Design, Entertainment, Sports, and Media
+soc_group: "27-0000"
+coverage: high
+
+titles:
+  - technical writer
+  - content writer
+  - copywriter
+  - graphic designer
+  - ux designer
+  - video editor
+  - social media manager
+  - editor
+  - photographer
+
+aliases:
+  "technical writer":
+    - documentation specialist
+    - documentation engineer
+    - information developer
+    - technical communicator
+    - content developer
+    - api writer
+    - ux writer
+  "content writer":
+    - content specialist
+    - content strategist
+    - content creator
+    - blog writer
+    - marketing writer
+    - content producer
+  "copywriter":
+    - senior copywriter
+    - marketing copywriter
+    - advertising copywriter
+    - creative copywriter
+  "graphic designer":
+    - visual designer
+    - production designer
+    - brand designer
+    - digital designer
+    - senior graphic designer
+  "ux designer":
+    - product designer
+    - ui designer
+    - ux/ui designer
+    - interaction designer
+    - experience designer
+  "video editor":
+    - motion graphics designer
+    - video producer
+    - multimedia specialist
+    - post production editor
+  "social media manager":
+    - social media specialist
+    - social media coordinator
+    - community manager
+    - digital content manager
+  "editor":
+    - managing editor
+    - copy editor
+    - content editor
+    - proofreader
+    - editorial assistant
+  "photographer":
+    - product photographer
+    - studio photographer
+    - photo editor
+    - videographer
+
+exclude_titles:
+  - software engineer
+  - registered nurse
+  - sales associate
+  - warehouse associate
+
+credentials:
+  common:
+    - Adobe Creative Suite
+    - Figma
+    - AP style
+    - portfolio
+    - bilingual Spanish
+
+shifts:
+  - remote
+  - hybrid
+  - freelance
+
+notes: >
+  High coverage and the sector the shipped tech-writer profile already proves.
+  "Product designer" sits under ux designer on purpose: boards use the two
+  interchangeably, and the title alone cannot tell them apart from a product
+  manager.
