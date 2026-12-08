@@ -853,7 +853,7 @@ Read [Resume formatting tips](https://pvega62.github.io/software/docs/sweepy/gui
 - [Configuration](https://pvega62.github.io/software/docs/sweepy/setup)
 - [Running your first sweep](https://pvega62.github.io/software/docs/sweepy/first-sweep)
 - [Understanding your results](https://pvega62.github.io/software/docs/sweepy/understanding-results)
-- [Locale caveats](https://pvega62.github.io/software/docs/sweepy/locale-caveats)
+- [Can you trust a Sweepy result outside the US?](https://pvega62.github.io/software/docs/sweepy/locale-caveats)
 
 ### Resumes and match scores
 
