@@ -208,9 +208,9 @@ Le fichier `--convert` accepte les fichiers `.docx`, `.doc`, `.txt`, `.md` et `.
 Une analyse (sweep) dure de 30 à 90 secondes. Sweepy affiche son avancement au fur et à mesure de son exécution.
 
 1. **Chargez votre profil.**
-2. 2. **Découvre les offres d’emploi** sur toutes les plateformes que vous avez activées.
-3. 3. **Vérifie la validité des liens** et supprime ceux qui sont expirés.
-4. 4. **Note chaque poste** par rapport à votre CV.
+2. **Découvre les offres d’emploi** sur toutes les plateformes que vous avez activées.
+3. **Vérifie la validité des liens** et supprime ceux qui sont expirés.
+4. **Note chaque poste** par rapport à votre CV.
 5. **Rédigez votre rapport.**
 
 ## <a name="what-you-get"></a>Ce que vous obtenez
@@ -449,7 +449,7 @@ L’installation d’un moteur ne suffit pas à l’activer. Il faut l’ajouter
 
 1. **Assistante (Wizard).** Exécutez `sweepy`, sélectionnez **Sweepy’s Toolbox**, puis **Gérer les moteurs de recherche d’emploi** (Manage job engines), et enfin **Sélectionner les moteurs et leurs paramètres** (Choose engines and settings). Les moteurs installés sont indiqués par une étiquette `[installed]`. Cochez-en un, et l’assistante vous demandera ses paramètres.
 2. **Modification du profil.** Chargez votre profil, puis sélectionnez **Gérer les moteurs de recherche d’emploi** à partir de l’écran d’affichage.
-3. 3. **Ligne de commande.** Indiquez le nom du moteur dans `--sources` et fournissez ses paramètres :
+3. **Ligne de commande.** Indiquez le nom du moteur dans `--sources` et fournissez ses paramètres :
 
 ```bash
 sweepy --setup --non-interactive --profile profiles/your_profile.yaml \
@@ -757,11 +757,11 @@ Indeed indique explicitement la portée de sa recherche. Craigslist utilise un s
 
 ### <a name="adding-another-engine"></a>Ajouter un autre moteur
 
-1. 1. Créez la classe `engine/adapters/<name>_adapter.py` et dérivez-la en une sous-classe `ScraperAdapter`.
+1. Créez la classe `engine/adapters/<name>_adapter.py` et dérivez-la en une sous-classe `ScraperAdapter`.
 2. Définir la valeur de `name`, ainsi que les valeurs des trois flags `supports_*`, `default_concurrency` et `library`.
 3. Écrivez « `preflight()` » pour vérifier la configuration et « `scrape()` » pour retourner un DataFrame.
 4. Enregistrez-le dans `engine/adapters/__init__.py`.
-5. 5. Décrivez-le dans `engine/engines.py` afin que l’assistant puisse l’afficher et l’installer.
+5. Décrivez-le dans `engine/engines.py` afin que l’assistant puisse l’afficher et l’installer.
 6. Ajoutez un bloc de configuration à `engine/sweep_config.py` et une instruction d’utilisation à `_ENGINE_PROMPTS` dans la ligne `engine/config.py`.
 7. Ajoutez le paquet à `requirements-engines.txt` ainsi qu’aux extras de pyproject.
 8. Testez l’adaptateur séparément, puis activez-le uniquement lors d’une analyse complète des données.
@@ -837,9 +837,9 @@ Ce qu’il fait, dans l’ordre :
 
 1. Lise le fichier du secteur pour obtenir les titres de recherche, les alias reconnus, les exclusions, les informations d’identification et les horaires de travail.
 2. Les noms contenus dans les éléments `--companies` sont vérifiés en parallèle auprès des points de terminaison des systèmes d’administration des talents (ATS – Applicant Tracking Systems) publics, et seuls les résultats qui contiennent au moins une offre d’emploi sont conservés. Les entreprises qui n’ont pas de système d’ATS sont considérées comme manquantes et ne sont pas incluses dans le résultat final.
-3. 3. Accepte les listes d’offres (boards) que vous avez déjà vérifiées (`--workday`), ainsi que celles qui correspondent aux critères spécifiés (`tools/probe_workday.py`) ; refuse toute ligne qui ne respecte pas ces critères (`tenant.wdN/Site`).
-4. 4. Rédige un profil commenté, structuré de la même manière que `profiles/warehouse_ops.yaml` : la section de recherche de secteurs, les informations d’identification comme indiquées dans `must_have_skills`, les plateformes vérifiées, ainsi que toutes les autres plateformes pour lesquelles la fonctionnalité de création de projets n’est pas désactivée. Ainsi, les « semences technologiques » proposées ne génèrent aucune demande supplémentaire.
-5. 5. Avec la valeur `--verify`, une page est consultée parmi les plateformes vérifiées ; les annonces correspondantes, les employeurs concernés, la répartition des données par plateforme, ainsi que le fait que certains postes aient pu être exclus du résultat final sont affichés. La valeur `1` indique que des postes ont été délibérément exclus du processus de sélection. L’absence de plateformes vérifiées signifie que le profil n’est analysé qu’à l’aide de l’outil JobSpy, et c’est ce qui est indiqué par l’outil lui-même, au lieu d’un résultat « zéro » faux.
+3. Accepte les listes d’offres (boards) que vous avez déjà vérifiées (`--workday`), ainsi que celles qui correspondent aux critères spécifiés (`tools/probe_workday.py`) ; refuse toute ligne qui ne respecte pas ces critères (`tenant.wdN/Site`).
+4. Rédige un profil commenté, structuré de la même manière que `profiles/warehouse_ops.yaml` : la section de recherche de secteurs, les informations d’identification comme indiquées dans `must_have_skills`, les plateformes vérifiées, ainsi que toutes les autres plateformes pour lesquelles la fonctionnalité de création de projets n’est pas désactivée. Ainsi, les « semences technologiques » proposées ne génèrent aucune demande supplémentaire.
+5. Avec la valeur `--verify`, une page est consultée parmi les plateformes vérifiées ; les annonces correspondantes, les employeurs concernés, la répartition des données par plateforme, ainsi que le fait que certains postes aient pu être exclus du résultat final sont affichés. La valeur `1` indique que des postes ont été délibérément exclus du processus de sélection. L’absence de plateformes vérifiées signifie que le profil n’est analysé qu’à l’aide de l’outil JobSpy, et c’est ce qui est indiqué par l’outil lui-même, au lieu d’un résultat « zéro » faux.
 
 
 ## <a name="connect-to-antigravity"></a>Se connecter à Antigravity

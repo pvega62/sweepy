@@ -207,11 +207,11 @@ sweepy --convert path/to/resume.docx
 
 扫描过程需要30到90秒。Sweepy会在执行过程中实时显示其进度。
 
-1. 1. **加载你的配置。**
-2. 2. **在你启用的平台上发现职位空缺。**
-3. 3. **验证链接**并丢弃已过期的链接。
-4. 4. **根据你的简历为每个角色评分。**
-5. 5. **生成你的报告。**
+1. **加载你的配置。**
+2. **在你启用的平台上发现职位空缺。**
+3. **验证链接**并丢弃已过期的链接。
+4. **根据你的简历为每个角色评分。**
+5. **生成你的报告。**
 
 ## <a name="what-you-get"></a>您将获得的内容
 
@@ -447,9 +447,9 @@ Sweepy 不包含任何付费的招聘引擎；Apify 已被移除——它唯一�
 
 安装引擎后，它并不会自动启动。你需要通过以下三种方式之一将其添加到配置文件（profile）中：
 
-1. 1. **向导。** 运行 `sweepy`，选择 **Sweepy's Toolbox**，然后选择 **Manage job engines**，再选择 **Choose engines and settings**。已安装的引擎显示 `[installed]` 标签。勾选一个后向导会提示其设置。
-2. 2. **修改个人资料：** 先加载个人资料页面，然后在审核界面中选择 **“管理招聘引擎”**（Manage Job Engines）。
-3. 3. **命令行。** 在 `--sources` 中输入引擎的名称，并提供其相关设置：
+1. **向导。** 运行 `sweepy`，选择 **Sweepy's Toolbox**，然后选择 **Manage job engines**，再选择 **Choose engines and settings**。已安装的引擎显示 `[installed]` 标签。勾选一个后向导会提示其设置。
+2. **修改个人资料：** 先加载个人资料页面，然后在审核界面中选择 **“管理招聘引擎”**（Manage Job Engines）。
+3. **命令行。** 在 `--sources` 中输入引擎的名称，并提供其相关设置：
 
 ```bash
 sweepy --setup --non-interactive --profile profiles/your_profile.yaml \
@@ -761,7 +761,7 @@ Indeed 会根据用户的位置信息显示相应的招聘范围（即半径范�
 2. 设置 `name`，以及三个 `supports_*` 标志、`default_concurrency` 和 `library`。
 3. 输入 “3. Write `preflight()`” 用于检查配置；输入 “`scrape()`” 用于返回一个 DataFrame。
 4. 将第4条内容注册到`engine/adapters/__init__.py`中。
-5. 5. 在 `engine/engines.py` 中对该工具进行详细描述，以便向导能够展示并安装它。
+5. 在 `engine/engines.py` 中对该工具进行详细描述，以便向导能够展示并安装它。
 6. 在`engine/sweep_config.py`中添加一个配置块（config block），并在`engine/config.py`中为`_ENGINE_PROMPTS`添加一个提示（prompt）。
 7. 将该软件包添加到 `requirements-engines.txt` 中，并将其作为 pyproject 的附加组件（extras）进行管理。
 8. 首先单独测试适配器（adapter）的功能，然后在执行扫描（sweep）操作时单独启用该适配器。
@@ -835,10 +835,10 @@ python tools/make_sector_profile.py --sector 29 --name "Healthcare" \
 
 它的工作流程，按顺序如下：
 
-1. 1. 读取行业文件中的搜索标题、已识别的别名、排除项、资质要求和班次。
-2. 2. 并行地将每个 `--companies` 名称与公开的职位发布系统（ATS）的接口进行匹配；仅保留那些返回至少一条职位信息的职位板。没有职位板的公司会被标记为“未找到”，并直接被排除在结果之外，绝不会被错误地列为候选选项。
-3. 3. 接受那些已经被你验证为有效的（标记为 `--workday`）的电路板，并拒绝那些不符合要求的（标记为 `tools/probe_workday.py`）电路板；同时，也会拒绝任何不属于类型 `tenant.wdN/Site` 的电路板。
-4. 4. 编写一个带有注释的个人资料页面，其格式与 `profiles/warehouse_ops.yaml`（即行业搜索模块）相同：个人资料中的认证信息显示为 `must_have_skills`；所有已验证的任职经历也会被列出；同时，所有尚未添加任何任职经历的平台也会被显示出来（这些平台不会产生任何请求）。
+1. 读取行业文件中的搜索标题、已识别的别名、排除项、资质要求和班次。
+2. 并行地将每个 `--companies` 名称与公开的职位发布系统（ATS）的接口进行匹配；仅保留那些返回至少一条职位信息的职位板。没有职位板的公司会被标记为“未找到”，并直接被排除在结果之外，绝不会被错误地列为候选选项。
+3. 接受那些已经被你验证为有效的（标记为 `--workday`）的电路板，并拒绝那些不符合要求的（标记为 `tools/probe_workday.py`）电路板；同时，也会拒绝任何不属于类型 `tenant.wdN/Site` 的电路板。
+4. 编写一个带有注释的个人资料页面，其格式与 `profiles/warehouse_ops.yaml`（即行业搜索模块）相同：个人资料中的认证信息显示为 `must_have_skills`；所有已验证的任职经历也会被列出；同时，所有尚未添加任何任职经历的平台也会被显示出来（这些平台不会产生任何请求）。
 5. 使用 `--verify` 时，系统会遍历所有经过验证的职位板（boarding platforms），并打印出匹配的职位信息、相关雇主的信息，以及这些职位在各个平台上的分布情况；同时还会显示是否有任何被排除的职位标题出现在结果中。如果某个职位板未被验证，程序将仅使用 JobSpy 进行搜索，并会在输出中明确说明这一点（即显示 `1`）。
 
 
@@ -856,7 +856,7 @@ Antigravity会生成配置文件，并将这些技能文件上传到您的设备
 
 1. **添加 MCP 服务器。** 打开 **设置**（齿轮图标）> **MCP 服务器**，然后添加一个名为 `sweepy` 的服务器。将命令设置为 `python`，参数设置为 `["<PATH_TO_SWEEPY>/server.py"]`。
 2. **安装该技能。** 在 Windows 上，打开您的 “skills” 文件夹（路径为 `%USERPROFILE%\.gemini\config\skills`）；在 macOS 上，打开该文件夹（路径为 `~/.gemini/config/skills`）。将文件夹 `sweepy` 从文件夹 `skills/sweepy` 复制到该文件夹中，然后重启 Antigravity。
-3. 3. **执行搜索。** 在聊天框中输入 `/sweepy`。若需用更清晰的语言表达请求，可发送如下内容：*“根据我位于 `C:/path/to/resume.pdf` 的简历创建一个个人资料，并执行我的首次职位搜索（针对远程技术写作岗位）。”*
+3. **执行搜索。** 在聊天框中输入 `/sweepy`。若需用更清晰的语言表达请求，可发送如下内容：*“根据我位于 `C:/path/to/resume.pdf` 的简历创建一个个人资料，并执行我的首次职位搜索（针对远程技术写作岗位）。”*
 
 Antigravity 使用与其它主机相同的 MCP（MyCareerPlatform）工具。关于 MCP 的集成信息，请参阅 [MCP 集成](https://pvega62.github.io/software/zh/docs/sweepy/reference/mcp-integration) 页面，该页面涵盖了 Claude Desktop、VS Code 以及所有 MCP 工具的详细列表。
 

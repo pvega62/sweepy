@@ -209,8 +209,8 @@ Un barrido („sweep“) dura de 30 a 90 segundos. Sweepy muestra su progreso mi
 
 1. **Carga tu perfil.**
 2. **Descubre vacantes** en todas las plataformas que has activado.
-3. 3. **Valida los enlaces** y elimina los que han expirado.
-4. 4. **Puntúa cada puesto** frente a tu currículum.
+3. **Valida los enlaces** y elimina los que han expirado.
+4. **Puntúa cada puesto** frente a tu currículum.
 5. **Escribe tu informe.**
 
 ## <a name="what-you-get"></a>Lo que obtiene
@@ -449,7 +449,7 @@ Instalar un “motor” (engine) no implica que esté activado automáticamente.
 
 1. **Asistente:** Ejecute `sweepy`, elige **Sweepy’s Toolbox**, luego **Gestiona motores de búsqueda de empleo** (Manage job engines), y después **Elige motores y configuraciones** (Choose engines and settings). Los motores instalados aparecerán marcados con la etiqueta `[installed]`. Marca uno de ellos y el asistente te pedirá sus configuraciones.
 2. **Edición de perfil:** Cargue el perfil y luego seleccione **Gestionar motores de búsqueda de empleo** en la pantalla de revisión.
-3. 3. **Línea de comandos.** Nombra el motor en `--sources` e indica sus configuraciones:
+3. **Línea de comandos.** Nombra el motor en `--sources` e indica sus configuraciones:
 
 ```bash
 sweepy --setup --non-interactive --profile profiles/your_profile.yaml \
@@ -761,7 +761,7 @@ Indeed indica el rango geográfico de búsqueda; Craigslist utiliza un subdomini
 2. Establece `name`, las tres banderas `supports_*`, `default_concurrency` y `library`.
 3. Escriba `preflight()` para verificar la configuración y `scrape()` para obtener un DataFrame.
 4. Regístrelo en `engine/adapters/__init__.py`.
-5. 5. Describíalo en `engine/engines.py` para que el asistente pueda mostrarlo e instalarlo.
+5. Describíalo en `engine/engines.py` para que el asistente pueda mostrarlo e instalarlo.
 6. Añade un bloque de configuración a `engine/sweep_config.py` y un prompt a `_ENGINE_PROMPTS` en `engine/config.py`.
 7. Agrega el paquete a `requirements-engines.txt` y a los extras de pyproject.
 8. Prueba el adaptador por separado y, a continuación, actívalo únicamente durante una operación de barrido (sweep).
@@ -839,7 +839,7 @@ python tools/make_sector_profile.py --sector 29 --name "Healthcare" \
 2. Las sondas comparan cada nombre que se encuentra entre los símbolos `--companies` con los puntos finales (endpoints) de los portales de empleo (ATS) públicos de forma simultánea, y solo se conserva la información de aquellos portales que contengan al menos una oferta laboral correspondiente a ese nombre. Una empresa que no cuente con ninguna oferta en tales portales se considera un error y se omite; nunca se registra como una suposición o una posibilidad errónea.
 3. Acepta los portales de empleo (boards) que ya hayas verificado (`--workday`) junto con la información correspondiente (`tools/probe_workday.py`), y rechaza cualquier línea que no cumpla con los requisitos especificados (`tenant.wdN/Site`).
 4. Se redacta un perfil comentado siguiendo el mismo formato que el indicado por `profiles/warehouse_ops.yaml`: el bloque de búsqueda por sector, los datos de credenciales como los mostrados en `must_have_skills`, así como las plataformas verificadas; además, se asegura que ninguna plataforma esté desactivada para evitar que las herramientas tecnológicas relacionadas generen solicitudes innecesarias.
-5. 5. Al seleccionar `--verify`, se lee una página de los foros verificados y se imprimen los anuncios que coinciden con los criterios de búsqueda, así como la distribución de estos anuncios por plataforma y si algún título excluido llegó a formar parte de los resultados finales. Al elegir `1`, se ignora cualquier filtro de exclusión establecido. Si no hay foros verificados, el perfil solo se analiza mediante el herramienta JobSpy, y el propio programa lo indica en lugar de mostrar un valor cero falso.
+5. Al seleccionar `--verify`, se lee una página de los foros verificados y se imprimen los anuncios que coinciden con los criterios de búsqueda, así como la distribución de estos anuncios por plataforma y si algún título excluido llegó a formar parte de los resultados finales. Al elegir `1`, se ignora cualquier filtro de exclusión establecido. Si no hay foros verificados, el perfil solo se analiza mediante el herramienta JobSpy, y el propio programa lo indica en lugar de mostrar un valor cero falso.
 
 
 ## <a name="connect-to-antigravity"></a>Conéctate a Antigravity
