@@ -59,6 +59,8 @@ aliases:
 
 # Local titles. Britain licenses a "door supervisor", hires a "prison officer",
 # and calls the police rank a "police constable".
+# Canadian wording. The Commissionaires staff the posts a security officer
+# holds, so a Canadian posting names the corps.
 locales:
   en-GB:
     search:
@@ -68,6 +70,10 @@ locales:
       "dispatcher": [control room operator]
       "loss prevention specialist": [retail security officer]
       "security supervisor": [security team leader]
+
+  en-CA:
+    search:
+      "security officer": [commissionaire]
 
 exclude_titles:
   - security engineer

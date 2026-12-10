@@ -152,6 +152,61 @@ def test_seed_list_loads_verified_employers():
     assert "Aramark" in slugs
 
 
+def test_the_seed_list_narrows_to_a_profiles_sectors():
+    """An hourly-workforce list is noise for a technical-writing profile."""
+    assert load_smartrecruiters_slugs(sectors=["27"]) == []
+    assert "SGS" in load_smartrecruiters_slugs(sectors=["53"])
+    assert "Securitas" not in load_smartrecruiters_slugs(sectors=["53"])
+    # No sector selection reads the whole list, as it did before the tags existed.
+    assert load_smartrecruiters_slugs() == load_smartrecruiters_slugs(sectors=[])
+
+
+def test_the_harvested_pool_cannot_widen_a_sector_scoped_read(monkeypatch, tmp_path):
+    """The pool is untyped, so it would have restored every employer the tags drop."""
+    from engine import sources as srm_sources
+
+    (tmp_path / "smartrecruiters_harvested.txt").write_text(
+        "mayoclinic1   # harvested\n"
+        "taggedco      # harvested, sect:53\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(srm_sources, "HARVESTED_DIR", str(tmp_path))
+
+    assert srm_sources.merge_harvested([], "smartrecruiters", "") == ["mayoclinic1", "taggedco"]
+    # A writer selects sector 27: the untyped tenant stays out, and the one that
+    # declares sector 53 stays out too.
+    assert srm_sources.merge_harvested([], "smartrecruiters", "", sectors=["27"]) == []
+    assert srm_sources.merge_harvested([], "smartrecruiters", "", sectors=["53"]) == ["taggedco"]
+
+
+def test_discover_sources_scopes_smartrecruiters_to_the_profiles_sectors(monkeypatch):
+    """The sector codes travel from the profile into the seed loader."""
+    monkeypatch.setattr(discovery, "_REQUEST_DELAY", 0)
+    monkeypatch.setattr(discovery, "load_ashby_orgs", lambda **_k: [])
+    monkeypatch.setattr(discovery, "load_workable_slugs", lambda **_k: [])
+    monkeypatch.setattr(discovery, "load_greenhouse_boards", lambda **_k: [])
+    monkeypatch.setattr(discovery, "load_lever_companies", lambda **_k: [])
+    monkeypatch.setattr(discovery, "load_builtin_categories", lambda **_k: [])
+    seen = {}
+
+    def _loader(**kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(discovery, "load_smartrecruiters_slugs", _loader)
+
+    discovery.discover_sources(
+        {
+            "builtinnyc": {"enabled": False},
+            "seed_lists": {"enabled": True},
+            "smartrecruiters": {"sectors": ["27"]},
+        },
+        titles=["technical writer"],
+    )
+
+    assert seen["sectors"] == ["27"]
+
+
 def test_discover_sources_calls_smartrecruiters(monkeypatch):
     monkeypatch.setattr(discovery, "_REQUEST_DELAY", 0)
     monkeypatch.setattr(discovery, "load_ashby_orgs", lambda: [])

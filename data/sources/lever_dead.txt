@@ -1,0 +1,11 @@
+# Auto-recorded lever tenants that answered not-found.
+# One tenant per line: '<tenant>  # <reason> <YYYY-MM-DD>'.
+# A sweep skips these for 7 days; --recheck-boards ignores the file.
+spotify  # 404 not found 2026-12-08
+palantir  # 404 not found 2026-12-08
+gopuff  # 404 not found 2026-12-08
+outreach  # 404 not found 2026-12-08
+curai  # 404 not found 2026-12-08
+binance  # 404 not found 2026-12-08
+ro  # 404 not found 2026-12-08
+includedhealth  # 404 not found 2026-12-08

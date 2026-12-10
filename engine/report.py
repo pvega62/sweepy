@@ -276,6 +276,20 @@ def _portfolio_line(job: dict) -> str:
     return body
 
 
+def _converted_line(job: dict) -> str:
+    """The display-only converted pay, or an empty string when the card has none.
+
+    It sits beside the posting's own figure rather than replacing it, and it names
+    the rate date so a stale table can never read as a live quote.
+    """
+    converted = str(job.get("converted_comp", "") or "").strip()
+    if not converted:
+        return ""
+    as_of = str(job.get("fx_as_of", "") or "").strip()
+    stamp = f' <font color="#94A3B8">@ {_esc(as_of)}</font>' if as_of else ""
+    return f'<font color="#475569">&#8776; {_esc(converted)}</font>{stamp}'
+
+
 def _link_label(url) -> str:
     """Shorten a portfolio link to its host and first path segment.
 
@@ -355,6 +369,7 @@ def _render_card(job: dict, styles: dict) -> Table:
         else ""
     )
     comp = _esc(job.get("comp", ""))
+    converted_html = _converted_line(job)
     benefits = _esc(job.get("benefits", ""))
     app_format = _esc(job.get("app_format", ""))
     portfolio_html = _portfolio_line(job)
@@ -399,7 +414,7 @@ def _render_card(job: dict, styles: dict) -> Table:
         Spacer(1, 0.3),
         Paragraph(
             f"<b>Comp &amp; Benefits:</b> <font color=\"#047857\"><b>{comp}</b></font> "
-            f"&nbsp;|&nbsp; {benefits}",
+            f"{converted_html + ' &nbsp;|&nbsp; ' if converted_html else ''}{benefits}",
             styles["ReqStyle"],
         ),
         Spacer(1, 0.3),

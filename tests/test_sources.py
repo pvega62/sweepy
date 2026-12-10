@@ -590,6 +590,17 @@ def test_seed_loader_ignores_trailing_comments(monkeypatch, tmp_path):
     assert sources.load_lever_companies() == ["spotify", "palantir"]
 
 
+def test_a_dead_lever_slug_never_reaches_a_sweep():
+    """Every bundled Lever slug answered 404, so the list is empty by evidence."""
+    assert sources.load_lever_companies() == []
+    recorded = os.path.join(sources.DATA_DIR, "lever_dead.txt")
+    assert os.path.exists(recorded)
+    with open(recorded, encoding="utf-8") as handle:
+        dead = handle.read()
+    for slug in ("spotify", "palantir", "outreach", "curai"):
+        assert slug in dead
+
+
 def test_load_greenhouse_boards_broad_falls_back_when_broad_list_is_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(sources, "DATA_DIR", str(tmp_path))
     (tmp_path / "greenhouse_boards.txt").write_text("seed\n", encoding="utf-8")

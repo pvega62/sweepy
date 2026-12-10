@@ -65,6 +65,7 @@ aliases:
 
 # Local titles. A British site advertises a "labourer", a "joiner", a
 # "bricklayer", and a "site manager"; "plant operator" is the digger driver.
+# Canadian wording. A Canadian site hires "construction trades helpers".
 locales:
   en-GB:
     search:
@@ -76,6 +77,10 @@ locales:
       "ironworker": [steel erector, steel fixer]
     match:
       "plumber": [heating engineer]
+
+  en-CA:
+    search:
+      "construction worker": [construction trades helper]
 
 exclude_titles:
   - software engineer

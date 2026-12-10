@@ -63,13 +63,27 @@ def test_engine_catalog_lists_the_locale_boards_and_their_coverage():
     data = json.loads(server.engine_catalog())
     rows = {row["id"]: row for row in data["locale_boards"]}
 
-    assert len(rows) == 21
+    assert len(rows) == 24
     assert rows["reed"]["countries"] == ["GB"]
     assert rows["nzgovt"]["countries"] == ["NZ"]
     assert rows["jobswa"]["countries"] == ["AU"]
     assert rows["jobswa"]["regions"] == ["WA"]
     # No profile is named, so nothing serves a country yet.
     assert rows["reed"]["serves_country"] is False
+
+
+def test_engine_catalog_names_each_boards_market_currency_and_scope():
+    data = json.loads(server.engine_catalog())
+    rows = {row["id"]: row for row in data["locale_boards"]}
+
+    assert rows["eluta"]["market"] == "Canada"
+    assert rows["eluta"]["currency"] == "CAD"
+    assert rows["eluta"]["search"] is True
+    # Alberta's provincial board and Bandana's US-only index both declare a
+    # scope narrower than the country they sit in.
+    assert rows["alberta"]["regions"] == ["AB"]
+    assert rows["bandana"]["countries"] == ["US"]
+    assert rows["bandana"]["market"] == "United States"
 
 
 def test_engine_catalog_reports_keyed_provider_country_coverage():

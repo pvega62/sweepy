@@ -63,6 +63,7 @@ aliases:
 
 # Local titles. Britain says "hairdresser" and "beauty therapist", and a nursery
 # hires a "nursery assistant" rather than a childcare worker.
+# Canadian wording. A Canadian daycare hires an "early childhood assistant".
 locales:
   en-GB:
     search:
@@ -70,6 +71,10 @@ locales:
       "esthetician": [beauty therapist]
       "childcare worker": [nursery assistant, childcare practitioner, early years assistant]
       "fitness instructor": [fitness coach, group exercise instructor]
+
+  en-CA:
+    search:
+      "childcare worker": [early childhood assistant]
 
 exclude_titles:
   - software engineer

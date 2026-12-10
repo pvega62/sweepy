@@ -67,6 +67,8 @@ aliases:
 
 # Local titles. Britain spells it "counsellor", and a local authority advertises
 # a "care manager" or a "support coordinator" rather than a case manager.
+# Canadian wording. Ontario advertises these roles as "child and youth worker",
+# "developmental services worker", and "settlement worker".
 locales:
   en-GB:
     search:
@@ -78,6 +80,10 @@ locales:
       "mental health counselor": [mental health practitioner]
       "behavioral health clinician": [psychological wellbeing practitioner]
       "substance abuse counselor": [drug and alcohol worker]
+
+  en-CA:
+    search:
+      "social worker": [child and youth worker, developmental services worker, settlement worker]
 
 exclude_titles:
   - registered nurse

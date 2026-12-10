@@ -672,3 +672,48 @@ def test_a_global_board_answers_every_country(tmp_path):
 
     america = workday.load_workday_boards(str(tmp_path), country="US")
     assert [row["board"] for row in america] == ["global.wd3/Careers"]
+
+def test_workday_honours_retry_after(monkeypatch):
+    """A 429 that names a wait is obeyed rather than slept through blindly."""
+    slept = []
+    monkeypatch.setattr(workday.time, "sleep", lambda seconds: slept.append(seconds))
+
+    class Response:
+        status_code = 429
+        headers = {"Retry-After": "7"}
+
+        def raise_for_status(self):
+            raise requests.HTTPError("429", response=self)
+
+    monkeypatch.setattr(workday.requests, "post", lambda *a, **k: Response())
+
+    with pytest.raises(workday.RateLimited):
+        workday._request_json("POST", "https://x/jobs", 5.0, {})
+
+    assert 7.0 in slept
+
+
+def test_rate_limited_stops_paging(monkeypatch):
+    """One refusal ends the board instead of paying three sleeps per page."""
+    calls = []
+
+    def fake_request(method, url, timeout, body=None):
+        calls.append(body)
+        if len(calls) == 1:
+            return {
+                "jobPostings": [{"title": "Technical Writer", "externalPath": "/job/1"}],
+                "total": 5000,
+            }
+        raise workday.RateLimited(url)
+
+    monkeypatch.setattr(workday, "_request_json", fake_request)
+    monkeypatch.setattr(workday, "_facet_ids", lambda *a, **k: [])
+
+    jobs = workday.fetch_workday_board(
+        "acme.wd5/External", titles=["Technical Writer"], pages=5
+    )
+
+    assert len(jobs) == 1
+    # No second page was requested: every list call stayed at offset 0.
+    offsets = [call.get("offset") for call in calls if isinstance(call, dict)]
+    assert offsets and set(offsets) == {0}

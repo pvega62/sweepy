@@ -67,6 +67,7 @@ aliases:
 # query engines, capped by `search.max_locale_queries`; `match` terms only widen
 # recognition, which costs nothing. A term applies only when its canonical title
 # is in the search, so a nursing profile never inherits a sales word.
+# Canadian wording. A field seller is an "outside sales representative".
 locales:
   en-GB:
     search:
@@ -120,6 +121,10 @@ locales:
       "sales manager": [verkoopmanager]
     match:
       "sales associate": [verkoopmedewerker]
+
+  en-CA:
+    search:
+      "sales representative": [outside sales representative]
 
 exclude_titles:
   - software engineer

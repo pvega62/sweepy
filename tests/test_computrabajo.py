@@ -475,4 +475,5 @@ def test_a_failed_search_reaches_the_report(monkeypatch):
     )
 
     assert reported and reported[0][0] == "computrabajo:vendedor"
-    assert reported[0][1] == "board refused the request"
+    # A 403 names the blocker: a proxy is needed, where a 429 would clear on its own.
+    assert reported[0][1] == "blocked (403)"

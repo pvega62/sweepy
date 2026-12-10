@@ -190,14 +190,27 @@ def append_harvested(
 def harvest_from_jobs(
     jobs: Iterable[dict],
     data_dir: Optional[Path] = None,
+    *,
+    anchor_map: Optional[Dict[str, Iterable[str]]] = None,
 ) -> Dict[str, int]:
-    """Extract ATS tenants from job ``url`` / ``apply_url`` and persist new ones."""
+    """Extract ATS tenants from job URLs, direct apply links, and page anchors.
+
+    ``anchor_map`` maps a posting URL to the employer ATS links that posting's
+    page pointed at. Those are the surest tenant signal available, because the
+    aggregator page names the employer's own board rather than a copy.
+    """
     grouped: Dict[str, List[str]] = {}
+    anchors = anchor_map or {}
     for job in jobs or []:
         if not isinstance(job, dict):
             continue
-        for field in ("url", "job_url", "apply_url"):
+        for field in ("url", "job_url", "apply_url", "job_url_direct"):
             found = extract_tenant(str(job.get(field) or ""))
+            if found:
+                platform, slug = found
+                grouped.setdefault(platform, []).append(slug)
+        for link in anchors.get(str(job.get("url") or ""), ()):  # type: ignore[union-attr]
+            found = extract_tenant(str(link or ""))
             if found:
                 platform, slug = found
                 grouped.setdefault(platform, []).append(slug)
@@ -207,3 +220,4 @@ def harvest_from_jobs(
     if added:
         log.info("Harvested new ATS slugs: %s", ", ".join(f"{k}=+{v}" for k, v in sorted(added.items())))
     return added
+

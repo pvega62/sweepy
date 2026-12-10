@@ -102,8 +102,8 @@ after editing the configuration.
   `skipped_sources` and `notes` from `run_sweep` and `engines_not_enabled` from
   `create_profile`. Report material failures; do not imply that every source returned
   results.
-- A market outside the United States draws on more than the global feeds. Twenty-one
-  national boards serve 15 countries, and nine locales search local titles (`en-GB`,
+- A market outside the United States draws on more than the global feeds. Twenty-four
+  national boards serve 16 markets, and nine locales search local titles (`en-GB`,
   `en-CA`, `es`, `fr`, `de`, `pt`, `it`, `sv`, `nl`). Pass `locale_sites` to turn on
   the boards that serve the profile's country, and read `locale_boards` and
   `native_readers` in `engine_catalog` before you call a thin market empty.
@@ -112,6 +112,12 @@ after editing the configuration.
 - If the host provides web or search tools, verify postings through employer career
   pages or their ATS and look for relevant roles Sweepy missed. Add only verified,
   non-duplicate roles with `import_jobs`, then include them in `render_report`.
+- `site_search` asks a search API for postings on ATS board hosts, which covers
+  employers no directory lists. Check the `site_search` block in `engine_catalog`
+  first: when `configured` is false the tool answers `configured: false` rather than
+  failing, so fall back to the host's own search tools and `import_jobs`. Report
+  `queries_spent` when you relay the result, and never treat this tool as a source of
+  its own: what it returns enters the session only through `import_jobs`.
 - A 403, 429, timeout, or bot-protection response means the URL remains unverified;
   it does not show that a posting expired. Check an accessible employer source when
   possible. If you cannot confirm the status, label that uncertainty.

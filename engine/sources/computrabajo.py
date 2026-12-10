@@ -58,7 +58,7 @@ SUBDOMAIN_BY_COUNTRY = {
 }
 
 # ``Mozilla/5.0 (compatible; ...)`` is the crawler declaration Computrabajo
-# accepts; the bare ``Sweepy/2.4`` token draws a 403 with no explanation.
+# accepts; the bare ``Sweepy/4.2`` token draws a 403 with no explanation.
 _HEADERS = {
     "User-Agent": f"Mozilla/5.0 (compatible; {USER_AGENT})",
     "Accept-Language": "es,en;q=0.8",

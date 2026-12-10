@@ -1,21 +1,3 @@
-# Lever company tokens (one per line). Lines starting with '#' are ignored, and
-# so is anything after a '#' on a line.
-# Fetch endpoint: https://api.lever.co/v0/postings/{company}?mode=json
-# To extend, copy the company token from the company's Lever careers URL
-# (e.g. https://jobs.lever.co/{company}).
-#
-# `leverdemo` used to sit here. It returned 10 demo postings, none of which can
-# match a real search. Every token below answered on 2026-12-01 with
-# tools/prune_ats_boards.py. The posting count sits beside each one so a
-# shrinking board stays visible.
-spotify        # 103 postings
-palantir       # 299 postings
-gopuff         # 745 postings
-outreach       #  14 postings
-curai          #   3 postings
-binance        #   4 postings, Asia/UAE, ALL
-
-# Healthcare (verified live 2026-12-02). Lever carries few employers in this
-# sector, and both of these hire across American states.
-ro                #  54 postings, telehealth, US
-includedhealth    #  40 postings, healthcare navigation, US
+# Lever boards. Every previously listed slug answered 404 on 2026-12-08,
+# so the list is empty until the resolver confirms a live one.
+# Grow it with: sweepy --discover-boards --platforms lever

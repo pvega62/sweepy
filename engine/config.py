@@ -2808,6 +2808,8 @@ MENU_TRACKING = "Job tracking columns"
 TOGGLE_TRACKING = f"Toggle {MENU_TRACKING.lower()}"
 MENU_SOURCES = "Manage job engines"
 MENU_ENGINES = "Download job engines"
+MENU_API_SEARCH = "Set up API search"
+MENU_OUTPUT_DETAIL = "Sweep output detail"
 MENU_HELP = "Show help"
 MENU_LOGS = "Show recent logs"
 MENU_CONVERT = "Convert a document to PDF (bonus)"
@@ -2829,6 +2831,7 @@ _SCALING_CHOICES = [
     "Maximum cards (report.max_cards)",
     "Cards per page (report.cards_per_page)",
     "Report style (report.style)",
+    "Target currency (report.currency_conversion)",
     "Skip previously reported postings (history)",
     "History retention in days (history.retention_days)",
     f"{MENU_TRACKING} in the CSV (export.tracking)",
@@ -2848,6 +2851,8 @@ def _toolbox_choices() -> List[str]:
         MENU_EDIT,
         MENU_SOURCES,
         MENU_ENGINES,
+        MENU_API_SEARCH,
+        MENU_OUTPUT_DETAIL,
         MENU_AGGREGATORS,
         MENU_DEBUG,
         MENU_HELP,
@@ -3202,6 +3207,20 @@ def _edit_scaling(profile_data: Dict) -> bool:
             if style is not None:
                 report["style"] = style
                 changed = True
+        if action.startswith("Target currency"):
+            current = dict(report.get("currency_conversion") or {})
+            default = str(current.get("target") or "").strip().upper()
+            raw = _ask_plain(
+                "Target currency (blank follows the profile's country):",
+                default=default,
+            )
+            code = str(raw or "").strip().upper()
+            if code and not (len(code) == 3 and code.isalpha()):
+                log.warning("Enter a three-letter code such as USD or CAD, or leave it blank.")
+            else:
+                current.update({"enabled": True, "target": code})
+                report["currency_conversion"] = current
+                changed = True
         if action.startswith("Skip previously"):
             current = profile_data.get("history") or {}
             enabled = _ask(
@@ -3267,11 +3286,12 @@ def _edit_scaling(profile_data: Dict) -> bool:
         )
         log.info(
             "  Keyword weight %s | Max cards %s | Cards per page %s | Report style %s | "
-            "History %s | Tracking %s | Filename timezone %s",
+            "Pay in %s | History %s | Tracking %s | Filename timezone %s",
             resume.get("keywords_weight", 1.5),
             report.get("max_cards", 24),
             report.get("cards_per_page", 6),
             report.get("style", "cards"),
+            ((report.get("currency_conversion") or {}).get("target") or "profile country"),
             history_state,
             "on" if tracking_enabled(profile_data.get("export") or {}) else "off",
             (profile_data.get("export") or {}).get("timezone") or DEFAULT_FILENAME_TIMEZONE,
@@ -3459,6 +3479,146 @@ def _run_toolbox(
             continue
 
 
+def _ask_plain(message: str, default: str = "") -> str:
+    return (_ask(questionary.text(message, default=default)) or "").strip()
+
+
+def _ask_secret(message: str) -> str:
+    """A hidden prompt, so a key is never echoed to the terminal or the scrollback."""
+    return (_ask(questionary.password(message)) or "").strip()
+
+
+def _edit_api_search(profile_data: Dict) -> bool:
+    """Configure the opt-in `site:` search: provider, key, and cadence.
+
+    The key is validated with one live query *before* it is stored, so a typo
+    fails here and leaves no credential behind. It never enters the profile: the
+    profile carries only the provider, the budget, and the cadence the user chose.
+    """
+    from engine import secrets, site_search
+
+    current = dict(profile_data.get("site_search") or {})
+    choice = _menu(
+        "Which search API should Sweepy call?",
+        [
+            "Brave Search API (free monthly credit)",
+            "Tavily (1000 free credits a month)",
+            "My own SearXNG URL (no quota, needs a server)",
+        ],
+    )
+    if choice is None:
+        return False
+    chosen = "brave"
+    if choice.startswith("Tavily"):
+        chosen = "tavily"
+    elif choice.startswith("My own"):
+        chosen = "searxng"
+
+    if chosen == "searxng":
+        secret_value = _ask_plain("SearXNG base URL (for example https://searx.example.com)")
+        if not secret_value:
+            print("  No URL entered; nothing changed.")
+            return False
+        print("  SearXNG needs no key; testing the URL.")
+    else:
+        secret_value = _ask_secret("Paste the API key (it will not be echoed)")
+        if not secret_value:
+            print("  No key entered; nothing changed.")
+            return False
+        print("  Validating the key with one live query...")
+
+    try:
+        rows = site_search.search(
+            "technical writer",
+            site_search.HOSTS["greenhouse"],
+            provider=chosen,
+            limit=3,
+            key=secret_value,
+            cache_hours=0,
+        )
+    except Exception as exc:  # noqa: BLE001 - a bad key must not traceback
+        print(f"  [x] The provider rejected the request: {exc}")
+        return False
+
+    if rows:
+        print(f"  * Key works: {len(rows)} result(s) came back")
+    else:
+        print("  [x] The provider answered with no results; the key may be wrong.")
+        if _menu("Store it anyway?", ["No, keep my settings", "Yes, store it"]) != "Yes, store it":
+            return False
+
+    if chosen != "searxng":
+        try:
+            backend = secrets.store_secret(secret_value)
+            print(f"  * Stored with {backend} (masked as {secrets.mask(secret_value)}).")
+        except secrets.SecretStoreUnavailable as exc:
+            print(f"  [x] Could not store the key: {exc}")
+            print("      Set SWEEPY_BRAVE_KEY or SWEEPY_TAVILY_KEY in your environment instead.")
+            return False
+
+    # The cadence is the user's decision, and each choice shows its cost before
+    # they commit, so a free tier is never a surprise.
+    hosts = len(site_search.HOSTS)
+    titles = len((profile_data.get("search") or {}).get("titles") or []) or 12
+    cadence = _menu(
+        "How often should each job board be checked?",
+        [
+            f"Every sweep      all {hosts} boards each run   ~{hosts * titles} queries/sweep",
+            f"Weekly rotation  ~{max(1, hosts // 4)} boards each run   "
+            f"~{max(1, hosts // 4) * titles} queries/sweep",
+            "Custom interval  every N days",
+        ],
+    )
+    if cadence is None:
+        return False
+    if cadence.startswith("Every sweep"):
+        current["cadence"] = "every_sweep"
+        current.pop("rotate_days", None)
+    elif cadence.startswith("Weekly"):
+        current["cadence"] = "weekly"
+        current.pop("rotate_days", None)
+    else:
+        raw = _ask_plain("Check each board every how many days? (1-30)", "7")
+        try:
+            days = max(1, min(30, int(raw or 7)))
+        except ValueError:
+            days = 7
+        current["cadence"] = "custom"
+        current["rotate_days"] = days
+
+    current["enabled"] = True
+    current["provider"] = chosen
+    current.pop("base_url", None)
+    if chosen == "searxng":
+        current["base_url"] = secret_value
+    profile_data["site_search"] = current
+    print("  * API search results will appear beside every other source.")
+    return True
+
+
+def _edit_output_detail(profile_data: Dict) -> bool:
+    """Pick how much the console prints during a sweep."""
+    current = str(((profile_data.get("log") or {}).get("console")) or "grouped")
+    choice = _menu(
+        f"Sweep output detail (now: {current})",
+        [
+            "Grouped  one line per source, rollups for links",
+            "Verbose  one line per source, board, and link check",
+            "Quiet    stage headers and the closing block only",
+        ],
+    )
+    if choice is None:
+        return False
+    chosen = "grouped"
+    if choice.startswith("Verbose"):
+        chosen = "verbose"
+    elif choice.startswith("Quiet"):
+        chosen = "quiet"
+    profile_data.setdefault("log", {})["console"] = chosen
+    print(f"  * Console mode set to {chosen}. The log file always keeps full detail.")
+    return True
+
+
 def run_wizard(
     profile_path: Optional[str] = None,
     run_sweep: Optional[Callable[[Dict, Optional[str]], None]] = None,
@@ -3546,6 +3706,14 @@ def run_wizard(
                 continue
             if action == MENU_ENGINES:
                 _run_action(_manage_engines)
+                continue
+            if action == MENU_API_SEARCH:
+                if _require_profile(profile_data):
+                    dirty = _edit_with_back(_edit_api_search, profile_data) or dirty
+                continue
+            if action == MENU_OUTPUT_DETAIL:
+                if _require_profile(profile_data):
+                    dirty = _edit_with_back(_edit_output_detail, profile_data) or dirty
                 continue
             if action == MENU_HELP:
                 _run_action(_show_help_menu)

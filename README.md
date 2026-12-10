@@ -47,6 +47,9 @@ Sweepy is a free tool that searches job boards and scores each posting against y
 - **Works outside the United States.** Any country in the GeoNames gazetteer resolves: `London, UK`, `Santo Domingo, Dominican Republic`, `Kowloon, Hong Kong`, `Timbuktu, Mali`. A radius takes kilometres where a ZIP would mean nothing, and each query goes to that country's Indeed site. See [Outside the United States](#outside-the-united-states) for which countries Indeed serves, and read [Locale caveats](https://pvega62.github.io/software/docs/sweepy/locale-caveats) for what to change in a profile abroad.
 - **Fills the title list for your field.** `search.sectors` names any of the 23 SOC major groups, and Sweepy searches that field's titles and recognizes its role names. Sector 53 sends seven queries and recognizes 37 roles; the whole catalogue sends 190 and recognizes 1,005.
 - **Keeps going when a board fails.** Each engine gets a timeout and a circuit breaker. One failing endpoint can't stall the run or repeat the same request five times.
+- **Finds boards without you naming them.** `sweepy --discover-boards` grows the ATS lists from sources that need no hand editing: the Hacker News hiring thread, Ashby's own customers page, every employer the last sweep found, and a urlscan.io tenant scan. No ATS publishes a tenant directory, so this is the closest thing to one. A board that answers 404 or 410 is recorded for seven days and skipped, and a 403, a 429, or a timeout never retires one.
+- **Searches board-hosted postings through a search API you own.** `Sweepy's Toolbox → Set up API search` stores a Brave, Tavily, or SearXNG key in your operating system's secret store — never in the profile, never in a file. Sweepy then asks those engines for postings on board hosts, paces the queries by a cadence you choose, and caches answers for 24 hours. Without a key the layer does nothing, and it costs nothing.
+- **Pays you in the currency you think in.** A Canadian sweep reads CAD from Job Bank and USD from LinkedIn; the card shows both, and the converted figure names the exchange rate's date. Conversion never changes the posting's own figure and never drops a posting: a price in another currency is always kept.
 - **Adds more engines on demand.** Install HireHunt, openroles, or jobdrop from the wizard without leaving the terminal. Every engine it offers is free.
 - **Scores every posting against your resume.** Reads the text of your PDF or Word resume and measures how much of it matches the posting.
 - **Filters out expired links.** Checks each URL and removes the postings that no longer exist.
@@ -150,6 +153,24 @@ sweepy --run --include-seen      # report earlier postings too
 sweepy --run --reset-history     # forget them, then sweep
 sweepy --reset-history           # forget the last profile's history and exit
 ```
+
+Grow the board lists, or re-check the ones a previous sweep retired:
+
+```bash
+sweepy --discover-boards                     # names and indexes, no seed file
+sweepy --discover-boards --deep              # add the paced Wayback CDX walk
+sweepy --discover-boards --platforms lever --limit 40
+sweepy --run --recheck-boards                # ignore the seven-day dead registry
+```
+
+A sweep prints stage headers and a closing block by default, and groups the sources that returned nothing into one line instead of one line each. Ask for more or less:
+
+```bash
+sweepy --run --verbose-sources   # one line per source, board, and URL
+sweepy --run --quiet             # stage headers and the closing block only
+```
+
+Set `log.console` in a profile to `verbose` or `quiet` and skip the flag. Delete a stored search credential with `sweepy --forget-search-key`.
 
 Build or update a profile without prompts when you script Sweepy:
 
@@ -304,9 +325,28 @@ cultureamp  # 7 of 25 postings in Australia, AU
 deliveroo   # 197 postings, UK/FR/IE, ALL
 ```
 
-A line ends with the country it serves, or `ALL` when the employer hires through one board in several countries. A profile reads the lines tagged for its own country plus the `ALL` lines. A Sydney sweep spends no request on a Berlin board. An untagged line reads as American for Workday, and reads as open to every profile for Greenhouse, Ashby, Lever, Workable, and SmartRecruiters.
+A line ends with the country it serves, or `ALL` when the employer hires through one board in several countries. A profile reads the lines tagged for its own country plus the `ALL` lines. A Sydney sweep spends no request on a Berlin board. An untagged line reads as American for Workday, and reads as open to every profile for Greenhouse, Ashby, Lever, Workable, and SmartRecruiters. A SmartRecruiters line may also carry a `sect:` tag naming the sectors the employer hires for, and a profile that selected sectors reads only the lines that serve them.
 
 The seed lists grow from harvested candidates, and each line keeps the posting count that proved it. `engine_catalog` reports the seed count each reader keeps for a profile's country.
+
+No ATS publishes a directory of its tenants, so a board slug has to come from somewhere. `sweepy --discover-boards` finds boards without asking the user who is hiring. It collects employer names from three places that need no hand editing:
+
+- **Ashby's own customers page** — Ashby names the companies it serves in the page's embedded JSON. Measured 2026-12-08: 161 names, 89 of them live boards.
+- **The Hacker News "Who is hiring" thread** — hundreds of employers a month.
+- **The newest result file** — every employer the last sweep already found advertising your titles.
+
+A urlscan.io scan adds tenants those names never mention, and `--discover-boards --deep` adds a paced walk of the Internet Archive's index, which names tenants directly. Both are optional because each costs minutes of requests. [Board discovery](https://pvega62.github.io/software/docs/sweepy/reference/cli-reference) lists every flag.
+
+It probes each ATS and writes only the slugs whose board answers with a live posting:
+
+```text
+sweepy --discover-boards
+  * Employer names: 30 from Hacker News, 60 from the Ashby customer page, 20 from the last sweep
+  * Probing 110 employers against greenhouse, ashby, lever, workable
+  * New boards: ashby +45
+```
+
+Run it whenever a sweep returns thin. It never removes a board, and a guessed slug reaches a seed file only after the endpoint returns a posting count.
 
 ### Workday boards
 
@@ -503,6 +543,42 @@ report:
 - **The PDF prints the top cards and the CSV keeps every row.** `report.max_postings` (default 300) bounds the set the PDF draws from, and `report.max_cards` (default 24) sets how many cards it prints. The CSV and JSON carry every row.
 - **The cache sweeps itself.** Each run deletes rows past `cache.ttl_seconds` and keeps at most 2,000, so a national profile can't grow the file without bound.
 
+### Paid in the currency you think in
+
+A card shows the posting's own figure, and beside it the same figure in your currency:
+
+```yaml
+report:
+  currency_conversion:
+    enabled: true      # default
+    target: ""         # blank follows the profile's country; or write "USD", "CAD", "EUR"
+```
+
+- **Conversion is presentational.** `min_amount`, `max_amount`, and `currency` stay exactly as the posting printed them. The converted figure lands in `converted_currency`, `converted_min_amount`, `converted_max_amount`, `fx_rate`, `fx_as_of`, and `converted_comp`, and the card prints it as `≈ 70K - 81K USD @ 2026-12-08`.
+- **It never drops a posting.** `min_salary` still compares only figures in the profile's own currency, because a stale rate would hide real jobs.
+- **Rates come from the ECB reference feed** through `api.frankfurter.app`: no key, no account. Answers cache for a day, and `data/fx/rates.json` is a committed snapshot so an offline run still renders. A pair with no rate keeps its original figure instead of showing an invented one.
+
+### Searching board hosts with your own API key
+
+Some postings live on a board host that no ATS directory lists. Sweepy can ask a search engine for them:
+
+```yaml
+site_search:
+  enabled: true        # default; with no stored key the layer does nothing
+  provider: brave      # brave, tavily, or searxng
+  cadence: weekly      # every_sweep, weekly, or custom
+  rotate_days: 7       # used only when cadence is custom
+  queries_per_sweep: 0 # 0 means one full pass for the chosen cadence
+  cache_hours: 24
+```
+
+Run `Sweepy's Toolbox → Set up API search` to pick a provider, paste the key into a hidden prompt, and let Sweepy spend one live query validating it before storing anything. The key goes to your operating system's secret store — DPAPI on Windows, Keychain on macOS, Secret Service on Linux — and there is no plaintext fallback. The profile records only the provider and the cadence. `sweepy --forget-search-key` deletes it, and `SWEEPY_BRAVE_KEY`, `SWEEPY_TAVILY_KEY`, or `SWEEPY_SEARXNG_URL` in the environment take precedence over the store.
+
+A SearXNG instance needs no key, so its base URL is the only credential and it stays in the profile as `site_search.base_url`. Sweepy calls whichever provider the profile names, and a sweep, the MCP `site_search` tool, and `engine_catalog` all read the same answer.
+
+Cost is the reason the cadence exists. Brave gives $20 of credit a month, Tavily 1,000 credits without a card, and a SearXNG instance you host answers for free. `weekly` rotates one board host per sweep, so a daily profile pays for a fraction of the queries a full pass costs.
+
+
 ### Outside the United States
 
 Sweepy reads a place name from a bundled gazetteer of 34,255 cities across 244 countries, plus a country table of 252 entries with their subdivisions, so a profile written in London behaves like one written in New York:
@@ -551,6 +627,9 @@ sources:
 | `reed` Reed | Britain | Open, no key | Twenty-seven cards a page, each printing the pay range, the town, and the poster |
 | `jobbank` Job Bank Canada | Canada | Open, no key | The federal board, twenty-five cards a page with the pay and the town |
 | `talentca` Talent.com Canada | Canada | Open, no key | Twenty cards a page; the pay range sits in the card's own icon label |
+| `eluta` Eluta | Canada | Open, no key | Twenty cards a page, each printing the employer, the town, and the pay range. The board prints an hourly rate with `/hr` and an annual figure with no suffix, so the reader reads the magnitude as the unit |
+| `alberta` Alberta Job Postings | Alberta | Open, no key | The provincial government board, fifty rows a page. Alberta-only: a Toronto profile does not read it. The board prints no employer because the province is the employer |
+| `bandana` Bandana | United States | Open, no key | A local-first index. Its search needs a city centre and a bounding box, and its rows carry no title, so the reader reads up to twelve posting pages per query. A city it cannot place returns nothing rather than US results from anywhere |
 | `elempleo` Elempleo | Colombia | Open, no key | Twenty cards a page with the employer and a relative posted date |
 | `empregos` Empregos.com.br | Brazil | Open, no key | Twenty cards a page with the employer on each |
 | `bayt` Bayt | United Arab Emirates | Open, no key | Thirty cards a page, each printing the city, the country, and the pay range |
@@ -564,11 +643,11 @@ sources:
 
 Africa needed its own line in that table because the continent has four Indeed sites for fifty-eight countries. Measured on 2026-12-01, a Lagos sweep found 28 postings in Lagos where the country board had returned nothing, and a Nairobi sweep found 13 in Nairobi where the country had no board at all. Both CSVs carried `MyJobMag` on every row.
 
-Twenty-one boards cover six continents. Twenty of them answered `Sweepy/2.4` with postings on 2026-12-01, and `nzgovt` answered on 2026-12-02:
+Twenty-four boards cover six continents. Twenty-three of them answered with postings on 2026-12-01 and 2026-12-02; `eluta`, `alberta`, and `bandana` answered on 2026-12-08:
 
 | Continent | Boards |
 |---|---|
-| North America | `jobbank`, `talentca` |
+| North America | `jobbank`, `talentca`, `eluta`, `alberta`, `bandana` |
 | South America | `elempleo`, `empregos`, plus Computrabajo's eighteen countries |
 | Europe | `ba`, `jobtech`, `reed` |
 | Asia | `mcf`, `bayt` |

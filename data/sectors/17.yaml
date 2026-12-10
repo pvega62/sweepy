@@ -64,6 +64,13 @@ aliases:
     - bim designer
     - design drafter
 
+# Canadian wording. Canada certifies "engineering technologists" and
+# "architectural technologists", who hold the drafting and design roles here.
+locales:
+  en-CA:
+    search:
+      "drafter": [engineering technologist, architectural technologist]
+
 exclude_titles:
   - software engineer
   - sales engineer

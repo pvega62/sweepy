@@ -204,3 +204,29 @@ def test_dead_greenhouse_board_reaches_skipped_sources(monkeypatch):
 
     assert {"name": "greenhouse:stale", "reason": "board not found (404)"} in skipped
     assert all(not entry["name"].startswith("ats:") for entry in skipped)
+
+
+def test_prune_in_place_rewrites_the_seed_file(tmp_path, monkeypatch):
+    seed = tmp_path / "lever_companies.txt"
+    seed.write_text("# curated\nspotify\ndeadco\n", encoding="utf-8")
+    monkeypatch.setattr(
+        prune_tool,
+        "probe",
+        lambda kind, slug, timeout=None: {
+            "slug": slug,
+            "status": 200 if slug == "spotify" else 404,
+            "state": "dead" if slug == "deadco" else "live",
+            "detail": "HTTP 404" if slug == "deadco" else "3 postings",
+        },
+    )
+
+    report = prune_tool.prune(
+        platforms=["lever"], data_dir=tmp_path, write=True, in_place=True,
+        emit=lambda *_: None,
+    )
+
+    text = seed.read_text(encoding="utf-8")
+    assert "spotify" in text
+    assert "deadco" not in text
+    assert not (tmp_path / "lever_companies.pruned.txt").exists()
+    assert report["written"][0]["target"] == str(seed)

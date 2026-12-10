@@ -60,6 +60,8 @@ aliases:
 
 # Local titles. Britain advertises a "maintenance engineer", a "gas engineer",
 # and an "hgv mechanic"; "white goods engineer" is the appliance repair trade.
+# Canadian wording. A "heavy duty mechanic" is the Canadian trade name for the
+# diesel mechanic, and a provincial "industrial mechanic" is the millwright.
 locales:
   en-GB:
     search:
@@ -71,6 +73,11 @@ locales:
       "field service technician": [field service engineer]
     match:
       "mechanic": [motor mechanic, vehicle technician]
+
+  en-CA:
+    search:
+      "diesel mechanic": [heavy duty mechanic]
+      "millwright": [industrial mechanic]
 
 exclude_titles:
   - software engineer

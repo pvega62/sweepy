@@ -11,30 +11,38 @@
 # Every entry below answered with postings on 2026-12-01. The platform skews
 # toward employers with large hourly and field workforces, which is why it
 # earns a place next to the tech-heavy seed lists.
+#
+# Sector tags: `sect:53+43` names the sectors an employer actually hires for,
+# and a profile that selected sectors reads only the lines that serve them. A
+# line with no sector tag is read only by a profile that selected no sector,
+# because an untagged employer says nothing about what it hires for. Reading
+# this whole list for a technical-writing profile cost 18 seconds and about
+# 14,000 postings for 2 matches. Keep the country tag last, because that is the
+# field the country filter reads.
 
 # Inspection, testing, certification, and logistics
-SGS
+SGS            # 3568 postings, sect:53, ALL
 
 # Security officers, guards, and site supervision
-Securitas
+Securitas      # 1298 postings, sect:33, ALL
 
 # Food service, facilities, and support services in hospitals and campuses
-Aramark
-Sodexo
+Aramark        # 654 postings, sect:35+37+53, ALL
+Sodexo         # sect:35+37+53, ALL
 
 # Hotels, hospitality, and housekeeping
-Accor
+Accor          # sect:35+37, ALL
 
 # Australia: 2 of 3 postings sat in Australia on 2026-12-01.
-CottonOn       # 2 of 3 postings in Australia, AU
+CottonOn       # 2 of 3 postings in Australia, sect:41, AU
 
 # Global multinationals (verified live 2026-12-02)
-BoschGroup     # 5164 postings, global, ALL
-Eurofins       # 2669 postings, global, ALL
+BoschGroup     # 5164 postings, global, sect:49+51+17, ALL
+Eurofins       # 2669 postings, global, sect:19+29, ALL
 
 # Education and healthcare (verified live 2026-12-02). This platform reaches the
 # employers with the largest hourly workforces, which is why the two biggest
 # charter networks in the country answer here and on no other reader.
-kipp                # 621 postings, charter school network, US
-uncommonschools     # 119 postings, charter school network, US
-priviahealth        #  33 postings, physician group, US
+kipp                # 621 postings, charter school network, sect:25, US
+uncommonschools     # 119 postings, charter school network, sect:25, US
+priviahealth        #  33 postings, physician group, sect:29, US

@@ -21,6 +21,38 @@ def test_extract_tenant_covers_all_eight_platforms():
     assert harvest.extract_tenant("https://thermondo.jobs.personio.de/job/2881433") == ("personio", "thermondo")
 
 
+def test_harvest_from_jobs_reads_page_anchors(tmp_path):
+    # A Dice page named the employer's own board; the harvest must learn it.
+    jobs = [{"url": "https://www.dice.com/job-detail/1", "title": "Documentation Engineer"}]
+    anchors = {
+        "https://www.dice.com/job-detail/1": [
+            "https://jobs.ashbyhq.com/astronomer/9f8188b1-b8f6-4110-86d4-998f9bebdc08"
+        ]
+    }
+
+    added = harvest.harvest_from_jobs(jobs, data_dir=tmp_path, anchor_map=anchors)
+
+    assert added == {"ashby": 1}
+    assert "astronomer" in (tmp_path / "ashby_harvested.txt").read_text(encoding="utf-8")
+
+
+def test_harvest_from_jobs_reads_job_url_direct(tmp_path):
+    jobs = [{"url": "https://www.dice.com/job-detail/2",
+             "job_url_direct": "https://jobs.lever.co/cologix/dbc08869-39ad"}]
+
+    added = harvest.harvest_from_jobs(jobs, data_dir=tmp_path)
+
+    assert added == {"lever": 1}
+    assert "cologix" in (tmp_path / "lever_harvested.txt").read_text(encoding="utf-8")
+
+
+def test_harvest_from_jobs_ignores_an_anchor_for_another_posting(tmp_path):
+    jobs = [{"url": "https://www.dice.com/job-detail/3"}]
+    anchors = {"https://www.dice.com/job-detail/OTHER": ["https://jobs.ashbyhq.com/x/1"]}
+
+    assert harvest.harvest_from_jobs(jobs, data_dir=tmp_path, anchor_map=anchors) == {}
+
+
 def test_harvest_from_jobs_dedupes_against_curated_and_existing(tmp_path):
     (tmp_path / "ashby_orgs.txt").write_text("modal\n", encoding="utf-8")
     (tmp_path / "ashby_harvested.txt").write_text("# comment\ncamunda\n", encoding="utf-8")

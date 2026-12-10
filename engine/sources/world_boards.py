@@ -12,6 +12,12 @@ map, one backend per board, and merges into the same registry:
   town in the card.
 * ``talentca`` — Canada. Talent.com's Canadian index, twenty cards with the
   pay range on each.
+* ``eluta`` — Canada. Twenty cards a page with the employer, the town, and the
+  pay range printed on the card.
+* ``alberta`` — Alberta. The provincial board, fifty rows a page, no employer
+  because the province is the employer.
+* ``bandana`` — United States. A local-first index whose search needs a city
+  centre and whose rows need one page read each for a title.
 * ``elempleo`` — Colombia. Twenty cards a page with the employer and a relative
   posted date.
 * ``empregos`` — Brazil. Twenty cards a page with the employer on each.
@@ -28,7 +34,7 @@ map, one backend per board, and merges into the same registry:
   endpoint its search form posts to. Public-sector titles, and one sales role in
   the whole state.
 
-Every request sends ``Sweepy/2.4`` unchanged. The boards that refused are named
+Every request sends ``Sweepy/4.2`` unchanged. The boards that refused are named
 instead of worked around, because a refusal is an answer: SEEK, CareerOne,
 Indeed's web page, Adzuna's web page, I Work for NSW, and Jobs TAS answer 403 to
 a declared agent; Jora, Workforce Australia, and Career VIC disallow their
@@ -45,8 +51,10 @@ entry is off until ``sources.locale_boards.enabled`` turns it on.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+import ssl
 import unicodedata
 from datetime import date, datetime, timedelta
 from typing import List, Optional
@@ -54,7 +62,9 @@ from urllib.parse import quote_plus, urljoin
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
 
+from engine.countries import city_candidates
 from engine.sources._common import USER_AGENT, html_to_text
 
 log = logging.getLogger("sweepy.engine.sources.world_boards")
@@ -77,18 +87,27 @@ _PERIODS = (
     ("per year", "year"),
     ("a year", "year"),
     ("yearly", "year"),
+    ("/yr", "year"),
+    ("/year", "year"),
     ("per month", "month"),
     ("a month", "month"),
     ("monthly", "month"),
+    ("/mo", "month"),
+    ("/month", "month"),
     ("per week", "week"),
     ("a week", "week"),
     ("weekly", "week"),
+    ("/wk", "week"),
+    ("/week", "week"),
     ("per day", "day"),
     ("a day", "day"),
     ("daily", "day"),
+    ("/day", "day"),
     ("per hour", "hour"),
     ("an hour", "hour"),
     ("hourly", "hour"),
+    ("/hr", "hour"),
+    ("/hour", "hour"),
 )
 
 _JOB_TYPES = (
@@ -1086,6 +1105,316 @@ def _nz_search(title: str, location: str, limit: int, timeout: float) -> List[di
     return rows
 
 
+# ---------------------------------------------------------------------------
+# Canada: Eluta
+# ---------------------------------------------------------------------------
+
+_ELUTA_HOME = "https://www.eluta.ca"
+
+
+class _NoDheAdapter(HTTPAdapter):
+    """A TLS context without DHE suites, for hosts OpenSSL cannot negotiate.
+
+    Eluta offers a 1024-bit Diffie-Hellman suite first and drops the handshake
+    when the client refuses it, which is what OpenSSL does at its default
+    security level: every read failed with ``SSLV3_ALERT_HANDSHAKE_FAILURE``
+    while curl, using the OS stack, answered 200. Lowering the security level
+    would be the wrong trade; removing the DHE suites instead lets the server's
+    plain-RSA suite win, and the session keeps ECDHE for every other host.
+    """
+
+    def init_poolmanager(self, *args, **kwargs):
+        context = ssl.create_default_context()
+        context.set_ciphers("DEFAULT:!DH")
+        kwargs["ssl_context"] = context
+        return super().init_poolmanager(*args, **kwargs)
+
+
+_ELUTA_SESSION = requests.Session()
+_ELUTA_SESSION.mount("https://", _NoDheAdapter())
+
+
+def _eluta_row(card) -> Optional[dict]:
+    """One ``div.organic-job`` card. The card prints pay, town, and a summary."""
+    anchor = card.select_one("a.lk-job-title")
+    title = _clean(anchor.get_text(" ", strip=True)) if anchor else ""
+    path = _clean(card.get("data-url")) or (_clean(anchor.get("data-url")) if anchor else "")
+    if not title or not path:
+        return None
+    employer = card.select_one("a.lk-employer")
+    place = card.select_one("span.location")
+    salary = card.select_one("span.position-salary")
+    summary = card.select_one("span.description")
+    seen = card.select_one("a.lastseen")
+    salary_text = _clean(salary.get_text(" ", strip=True)) if salary else ""
+    low, high = _money(salary_text, floor=1)
+    period = _period(salary_text)
+    if low and not period:
+        # The board prints an hourly rate with its `/hr` suffix and an annual
+        # figure with no suffix at all, so the magnitude is the unit.
+        period = "year" if low >= 1000 else "hour"
+    row = _row_blank()
+    row.update(
+        {
+            "id": path.split("?", 1)[0].rsplit("/", 1)[-1],
+            "platform": "Eluta",
+            "url": urljoin(_ELUTA_HOME + "/", path),
+            "title": title,
+            # The anchor's title carries "See all jobs at ..."; the text is the name.
+            "company": _clean(employer.get_text(" ", strip=True)) if employer else "",
+            "location": _clean(place.get_text(" ", strip=True)) if place else "",
+            "date_posted": _ago(seen.get_text(" ", strip=True) if seen else ""),
+            "description": _clean(summary.get_text(" ", strip=True)) if summary else "",
+            "min_amount": low,
+            "max_amount": high,
+            "currency": "CAD",
+            "salary_period": period,
+        }
+    )
+    return row
+
+
+def _eluta_search(title: str, location: str, limit: int, timeout: float) -> List[dict]:
+    """Eluta's HTML search.
+
+    ``robots.txt`` disallows ``/search/`` and that path rules out the ``/rss``
+    feed; ``/search?q=`` does not prefix-match the disallowed path, so the HTML
+    page is permitted and is the only read this board allows.
+    """
+    resp = _ELUTA_SESSION.get(
+        f"{_ELUTA_HOME}/search",
+        params={"q": str(title or "")},
+        headers=_HEADERS,
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "html.parser")
+    rows = [_eluta_row(card) for card in soup.select("div.organic-job")]
+    return [row for row in rows if row][: max(1, int(limit or 25))]
+
+
+# ---------------------------------------------------------------------------
+# Canada: Alberta job postings (SAP SuccessFactors Jobs2Web)
+# ---------------------------------------------------------------------------
+
+_ALBERTA_HOME = "https://jobpostings.alberta.ca"
+
+
+def _alberta_row(row) -> Optional[dict]:
+    """One ``tr.data-row``. The board prints no employer, so the card does not either."""
+    anchor = row.select_one("a.jobTitle-link")
+    title = _clean(anchor.get_text(" ", strip=True)) if anchor else ""
+    href = _clean(anchor.get("href")) if anchor else ""
+    if not title or not href:
+        return None
+    place = row.select_one("span.jobLocation")
+    listed = row.select_one("span.jobDate")
+    row_out = _row_blank()
+    row_out.update(
+        {
+            "id": href.rstrip("/").rsplit("/", 1)[-1],
+            "platform": "Alberta Job Postings",
+            "url": urljoin(_ALBERTA_HOME + "/", href),
+            "title": title,
+            "location": _clean(place.get_text(" ", strip=True)) if place else "",
+            "date_posted": _month_day(listed.get_text(" ", strip=True) if listed else ""),
+            "currency": "CAD",
+        }
+    )
+    return row_out
+
+
+def _alberta_search(title: str, location: str, limit: int, timeout: float) -> List[dict]:
+    resp = requests.get(
+        f"{_ALBERTA_HOME}/search/",
+        params={"q": str(title or "")},
+        headers=_HEADERS,
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "html.parser")
+    rows = [_alberta_row(row) for row in soup.select("tr.data-row")]
+    return [row for row in rows if row][: max(1, int(limit or 25))]
+
+
+# ---------------------------------------------------------------------------
+# United States: Bandana
+# ---------------------------------------------------------------------------
+
+_BANDANA_HOME = "https://bandana.com"
+_BANDANA_SEARCH = f"{_BANDANA_HOME}/api/trpc/search.orderingPageV2"
+# The endpoint answers twenty candidates a page and every one needs its own page
+# read for a title, so twelve keeps one query to thirteen requests.
+_BANDANA_HYDRATE = 12
+_BANDANA_SPAN = 0.25
+# The JSON-LD spells the pay unit for a machine: ``YEAR``, ``HOUR``, ``MONTH``.
+_BANDANA_UNITS = {"year": "year", "month": "month", "week": "week", "day": "day", "hour": "hour"}
+
+
+def _us_centre(location: str) -> Optional[tuple]:
+    """The latitude and longitude of a US city, or ``None``.
+
+    Bandana serves the United States only: without a centre the endpoint answers
+    results from wherever it likes, which for a Canadian profile is the whole
+    point of returning nothing instead.
+    """
+    head = str(location or "").split(",", 1)[0].strip()
+    if not head:
+        return None
+    for country, _region, lat, lon, _population in city_candidates(head):
+        if country == "US":
+            return float(lat), float(lon)
+    return None
+
+
+def _bandana_posting(node: dict, place: str = "") -> Optional[dict]:
+    """The ``JobPosting`` JSON-LD of one ``/jobs/<uuid>`` page."""
+    if not isinstance(node, dict) or node.get("@type") != "JobPosting":
+        return None
+    title = _clean(node.get("title"))
+    url = _clean(node.get("url"))
+    if not title or not url:
+        return None
+    organization = node.get("hiringOrganization") or {}
+    pay = (node.get("baseSalary") or {}).get("value") or {}
+    unit = _clean(pay.get("unitText")).lower()
+    low = float(pay.get("minValue") or 0)
+    high = float(pay.get("maxValue") or 0)
+    remote = _clean(node.get("jobLocationType")).upper() == "TELECOMMUTE"
+    employer = _clean(organization.get("name"))
+    # The board names the employer's own address as the apply target when it
+    # declares a direct application, and the board page is the fallback.
+    direct = _clean(node.get("directApply")).lower().endswith("true")
+    apply_url = _clean(organization.get("sameAs")) if direct else ""
+    if apply_url and "://" not in apply_url:
+        apply_url = f"https://{apply_url}"
+    row = _row_blank()
+    row.update(
+        {
+            "id": url.rstrip("/").rsplit("/", 1)[-1],
+            "platform": "Bandana",
+            "url": url,
+            "title": title,
+            "company": employer,
+            "apply_url": apply_url,
+            "location": place or ("Remote (US)" if remote else ""),
+            "job_type": _clean(node.get("employmentType")).replace("_", " ").title(),
+            "date_posted": _clean(node.get("datePosted"))[:10],
+            "description": html_to_text(_clean(node.get("description"))),
+            "min_amount": low,
+            "max_amount": high or low,
+            "currency": _clean((node.get("baseSalary") or {}).get("currency")),
+            "salary_period": _BANDANA_UNITS.get(unit, _period(unit)) if low else "",
+            "remote": remote,
+            "workplace_type": "remote" if remote else "",
+        }
+    )
+    return row
+
+
+def _bandana_place(soup) -> str:
+    """The city and state the posting page prints under its title.
+
+    The line reads ``COMPANY · Neighborhood · City, State``, so the last part is
+    the only one that is a place this report can name.
+    """
+    heading = soup.find("h1")
+    crumb = heading.find_next_sibling("div") if heading else None
+    if crumb is None:
+        return ""
+    parts = [part.strip() for part in crumb.get_text(" ", strip=True).split("\u00b7") if part.strip()]
+    return parts[-1] if len(parts) > 1 else ""
+
+
+def _bandana_detail(uuid: str, timeout: float) -> Optional[dict]:
+    try:
+        resp = requests.get(f"{_BANDANA_HOME}/jobs/{uuid}", headers=_HEADERS, timeout=timeout)
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        log.debug("Bandana detail %s failed: %s", uuid, exc)
+        return None
+    soup = BeautifulSoup(resp.text, "html.parser")
+    place = _bandana_place(soup)
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            payload = json.loads(script.string or "")
+        except ValueError:
+            continue
+        row = _bandana_posting(payload, place)
+        if row is not None:
+            return row
+    return None
+
+
+def _bandana_search(title: str, location: str, limit: int, timeout: float) -> List[dict]:
+    """Bandana's ordering query, hydrated one posting page at a time.
+
+    The response carries no title, company, or place — only a ``uuid``, a
+    relevance ``score`` on an undocumented scale, and coordinates — so a title
+    match has to be read off each posting page. Sponsored slots are skipped
+    because they answer a different question than the one asked.
+    """
+    centre = _us_centre(location)
+    if centre is None:
+        return []
+    lat, lon = centre
+    payload = {
+        "json": {
+            "benefits": [],
+            "industries": [],
+            "jobType": [],
+            "payUnit": [],
+            "transitLines": [],
+            "experienceLevels": [],
+            "educationLevels": [],
+            "east": lon + _BANDANA_SPAN,
+            "north": lat + _BANDANA_SPAN,
+            "south": lat - _BANDANA_SPAN,
+            "west": lon - _BANDANA_SPAN,
+            "zoom": 11,
+            "page": 1,
+            "query": str(title or ""),
+        }
+    }
+    try:
+        resp = requests.get(
+            _BANDANA_SEARCH,
+            params={"input": json.dumps(payload)},
+            headers=_HEADERS,
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        log.debug("Bandana search failed: %s", exc)
+        return []
+    jobs = ((body.get("result") or {}).get("data") or {}).get("json") or {}
+    candidates = [
+        job
+        for job in jobs.get("jobs") or []
+        if isinstance(job, dict)
+        and not job.get("isSponsoredSlot")
+        and _clean(job.get("uuid"))
+    ]
+
+    rows: List[dict] = []
+    cap = max(1, int(limit or 25))
+    for job in candidates[:_BANDANA_HYDRATE]:
+        row = _bandana_detail(_clean(job.get("uuid")), timeout)
+        if row is None:
+            continue
+        # The card carried a pay figure the posting page may omit.
+        if not row["min_amount"]:
+            row["min_amount"] = float(job.get("payQuantity") or 0)
+            row["max_amount"] = row["min_amount"]
+            row["salary_period"] = _period(_clean(job.get("payUnit")).lower())
+            row["currency"] = row["currency"] or "USD"
+        rows.append(row)
+        if len(rows) >= cap:
+            break
+    return rows
+
+
 def _build_sites() -> dict:
     sites = {
         "jobtech": {
@@ -1123,6 +1452,39 @@ def _build_sites() -> dict:
             "homepage": "https://ca.talent.com",
             "currency": "CAD",
             "market": "Canada",
+        },
+        "eluta": {
+            "label": "Eluta",
+            "countries": ("CA",),
+            "search": _eluta_search,
+            "detail": None,
+            "homepage": _ELUTA_HOME,
+            "currency": "CAD",
+            "market": "Canada",
+        },
+        "alberta": {
+            "label": "Alberta Job Postings",
+            "countries": ("CA",),
+            "search": _alberta_search,
+            "detail": None,
+            "homepage": _ALBERTA_HOME,
+            "currency": "CAD",
+            "market": "Alberta",
+            # A provincial board, so a Toronto profile must not read it.
+            "regions": ("AB",),
+        },
+        "bandana": {
+            "label": "Bandana",
+            "countries": ("US",),
+            "search": _bandana_search,
+            "detail": None,
+            "homepage": _BANDANA_HOME,
+            "currency": "USD",
+            "market": "United States",
+            # The board serves the United States only, and its own browse index
+            # lists US states. A Toronto profile resolves no US city centre, so
+            # the reader answers nothing rather than US results everywhere.
+            "timeout": 45,
         },
         "elempleo": {
             "label": "Elempleo",

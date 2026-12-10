@@ -54,6 +54,8 @@ aliases:
 # Local titles. Britain qualifies lawyers differently: a "solicitor" and a
 # "chartered legal executive" do the work an American "associate attorney"
 # does, and "litigation executive" is the local paralegal title.
+# Canadian wording. A Canadian lawyer is a "barrister and solicitor", and
+# Ontario licenses "paralegal" as a regulated title in its own right.
 locales:
   en-GB:
     search:
@@ -63,6 +65,10 @@ locales:
     match:
       "paralegal": [chartered legal executive]
       "law clerk": [legal trainee]
+
+  en-CA:
+    search:
+      "associate attorney": [barrister and solicitor]
 
 exclude_titles:
   - legal recruiter

@@ -71,6 +71,13 @@ aliases:
     - photo editor
     - videographer
 
+# Canadian wording. Film and television credits the entry production role as a
+# "production assistant".
+locales:
+  en-CA:
+    search:
+      "video editor": [production assistant]
+
 exclude_titles:
   - software engineer
   - registered nurse

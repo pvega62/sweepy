@@ -42,6 +42,30 @@ def test_every_alias_value_is_a_string():
                 assert isinstance(alias, str) and alias.strip(), f"{code}: {canonical}"
 
 
+def test_every_locale_block_names_a_title_in_the_same_file():
+    for code, data in sectors._load_all().items():
+        titles = set(data["titles"])
+        for locale, block in (data.get("locales") or {}).items():
+            for mode in ("search", "match"):
+                for canonical in (block.get(mode) or {}):
+                    assert canonical in titles, f"{code}/{locale}: unknown title {canonical}"
+
+
+def test_the_canadian_blocks_carry_the_wording_the_boards_print():
+    """A Canadian posting names roles in Canadian words, not in the canonicals."""
+    block = sectors._load_all()["37"]["locales"]["en-CA"]
+    assert "building operator" in block["search"]["custodian"]
+    assert "heavy duty mechanic" in sectors._load_all()["49"]["locales"]["en-CA"]["search"][
+        "diesel mechanic"
+    ]
+    # The Canadian layer reaches the match list a posting is filtered through,
+    # and a searched local title gets a request of its own.
+    planned = sectors.plan_search({"country": "CA", "titles": ["Custodian"], "sectors": ["37"]})
+    assert planned["locale"] == "en-CA"
+    assert "building operator" in planned["titles"]
+    assert "building operator" in planned["extra_queries"]
+
+
 def test_single_sector_resolves_to_queries_and_a_wider_match_list():
     result = sectors.resolve(["53"])
     assert len(result["queries"]) == 7

@@ -58,7 +58,7 @@ def _soup(html):
 def test_each_world_board_names_its_market():
     assert world_boards.sites_for("SE") == ("jobtech",)
     assert world_boards.sites_for("GB") == ("reed",)
-    assert world_boards.sites_for("CA") == ("jobbank", "talentca")
+    assert world_boards.sites_for("CA") == ("jobbank", "talentca", "eluta", "alberta")
     assert world_boards.sites_for("CO") == ("elempleo",)
     assert world_boards.sites_for("BR") == ("empregos",)
     assert world_boards.sites_for("AE") == ("bayt",)
@@ -66,6 +66,7 @@ def test_each_world_board_names_its_market():
     assert world_boards.sites_for("NG") == ("jbm:ng",)
     assert world_boards.sites_for("KE") == ("jwk",)
     assert world_boards.sites_for("AU") == ("jobswa", "ethical", "qldjob")
+    assert world_boards.sites_for("US") == ("bandana",)
 
 
 def test_the_registry_covers_six_continents():
@@ -73,12 +74,13 @@ def test_the_registry_covers_six_continents():
     for market in (
         "Sweden", "United Kingdom", "Canada", "Colombia", "United Arab Emirates",
         "Ghana", "Kenya", "Western Australia", "Australia", "Queensland",
+        "Alberta", "United States",
     ):
         assert market in covered
 
 
 def test_a_country_without_a_board_gets_none():
-    for code in ("US", "MX", "FR", "ES", "PL", "TH", "TN"):
+    for code in ("MX", "FR", "ES", "PL", "TH", "TN"):
         assert world_boards.sites_for(code) == ()
 
 
@@ -767,5 +769,178 @@ def test_nzgovt_parses_government_table_rows(monkeypatch):
     assert rows[0]["date_posted"] == "2026-12-02"
     assert rows[0]["currency"] == "NZD"
     assert rows[0]["platform"] == "NZ Government Jobs"
+
+
+# ---------------------------------------------------------------------------
+# Canada: Eluta and Alberta
+# ---------------------------------------------------------------------------
+
+_ELUTA_CARD = """
+<div data-url="spl/technical-writer-abc123?imo=12" class="organic-job odd">
+  <h2 class="title">
+    <a class="lk-job-title" data-url="spl/technical-writer-abc123?imo=12"
+       href="#!" title="Technical Writer">Technical Writer</a>
+    <span class="position-salary"><span>$32</span> - <span>$37</span><span>/hr</span></span>
+  </h2>
+  <a class="employer lk-employer" href="#!" title="See all jobs at Tigercat Industries Inc.">Tigercat Industries Inc.</a>
+  <span class="location"><span>Brant ON</span></span>
+  <span class="description">...you will produce high-quality documentation...</span>
+  <a class="lk lastseen" href="#!" title="See how this page looked">6 hours ago</a>
+</div>
+"""
+
+_ALBERTA_ROW = """
+<table><tbody><tr class="data-row">
+  <td class="colTitle">
+    <span class="jobTitle hidden-phone">
+      <a href="/job/Edmonton-Writer/608577117/" class="jobTitle-link">Writer</a>
+    </span>
+  </td>
+  <td class="colLocation"><span class="jobLocation">Edmonton, AB</span></td>
+  <td class="colDate"><span class="jobDate">Dec 1, 2026</span></td>
+</tr></tbody></table>
+"""
+
+
+def test_an_eluta_card_reads_the_employer_the_town_and_an_hourly_rate():
+    row = world_boards._eluta_row(_soup(_ELUTA_CARD).select_one("div.organic-job"))
+
+    assert row["title"] == "Technical Writer"
+    assert row["company"] == "Tigercat Industries Inc."
+    assert row["location"] == "Brant ON"
+    assert (row["min_amount"], row["max_amount"]) == (32.0, 37.0)
+    assert row["salary_period"] == "hour"
+    assert row["currency"] == "CAD"
+    assert row["url"] == "https://www.eluta.ca/spl/technical-writer-abc123?imo=12"
+    assert "documentation" in row["description"]
+
+
+def test_an_eluta_figure_without_a_suffix_reads_as_annual():
+    """The board prints `/hr` on an hourly rate and no suffix on a salary."""
+    card = _soup(
+        _ELUTA_CARD.replace(
+            "<span>$32</span> - <span>$37</span><span>/hr</span>",
+            "<span>$60,480</span> - <span>$75,600</span>",
+        )
+    ).select_one("div.organic-job")
+
+    row = world_boards._eluta_row(card)
+
+    assert (row["min_amount"], row["max_amount"]) == (60480.0, 75600.0)
+    assert row["salary_period"] == "year"
+
+
+def test_an_alberta_row_reads_the_title_the_town_and_the_date():
+    row = world_boards._alberta_row(_soup(_ALBERTA_ROW).select_one("tr.data-row"))
+
+    assert row["title"] == "Writer"
+    assert row["location"] == "Edmonton, AB"
+    assert row["date_posted"] == "2026-12-01"
+    assert row["currency"] == "CAD"
+    assert row["url"] == "https://jobpostings.alberta.ca/job/Edmonton-Writer/608577117/"
+
+
+def test_alberta_reads_only_its_own_province():
+    assert locale_boards.serves_place("alberta", "CA", "Edmonton, AB") is True
+    assert locale_boards.serves_place("alberta", "CA", "Toronto, ON") is False
+
+
+# ---------------------------------------------------------------------------
+# United States: Bandana
+# ---------------------------------------------------------------------------
+
+_BANDANA_PAGE = """
+<h1>Technical Writer</h1>
+<div>ECS FEDERAL &middot; Pinecrest &middot; Reston, Virginia</div>
+<script id="googleJobPostingSchema" type="application/ld+json">
+{
+  "@type": "JobPosting",
+  "url": "https://bandana.com/jobs/16c716ad-3c7f-482d-95b5-8d13ab06b6b1",
+  "title": "Technical Writer",
+  "description": "<p>Write the docs.</p>",
+  "datePosted": "10/07/2026 23:13:00",
+  "employmentType": "FULL_TIME",
+  "hiringOrganization": {
+    "@type": "Organization",
+    "name": "ECS FEDERAL",
+    "sameAs": "ecstech.com"
+  },
+  "jobLocationType": "TELECOMMUTE",
+  "baseSalary": {
+    "@type": "MonetaryAmount",
+    "currency": "USD",
+    "value": {"@type": "QuantitativeValue", "minValue": 100000, "maxValue": 110000, "unitText": "YEAR"}
+  },
+  "directApply": "http://schema.org/True"
+}
+</script>
+"""
+
+_BANDANA_BODY = json.dumps(
+    {
+        "result": {
+            "data": {
+                "json": {
+                    "jobs": [
+                        {"uuid": "sponsored-1", "isSponsoredSlot": True},
+                        {"uuid": "16c716ad-3c7f-482d-95b5-8d13ab06b6b1", "payQuantity": 0},
+                    ]
+                }
+            }
+        }
+    }
+)
+
+
+def test_a_bandana_posting_reads_its_json_ld_and_the_place_under_the_title():
+    soup = _soup(_BANDANA_PAGE)
+    node = json.loads(soup.select_one('script[type="application/ld+json"]').string)
+
+    row = world_boards._bandana_posting(node, world_boards._bandana_place(soup))
+
+    assert row["title"] == "Technical Writer"
+    assert row["company"] == "ECS FEDERAL"
+    assert row["location"] == "Reston, Virginia"
+    assert (row["min_amount"], row["max_amount"]) == (100000.0, 110000.0)
+    assert row["salary_period"] == "year"
+    assert row["currency"] == "USD"
+    assert row["date_posted"] == "10/07/2026"
+    # The employer's own address is the apply target, with a scheme added.
+    assert row["apply_url"] == "https://ecstech.com"
+    assert row["workplace_type"] == "remote"
+
+
+def test_a_bandana_search_skips_sponsored_slots_and_hydrates_the_rest(monkeypatch):
+    calls = []
+    bodies = [_BANDANA_BODY, _BANDANA_PAGE]
+
+    def _get(url, *args, **kwargs):
+        calls.append({"url": url, "kwargs": kwargs})
+        return _Page(bodies.pop(0))
+
+    monkeypatch.setattr(world_boards.requests, "get", _get)
+
+    rows = world_boards._bandana_search("technical writer", "New York, NY", 5, 45)
+
+    assert [row["title"] for row in rows] == ["Technical Writer"]
+    assert "sponsored-1" not in " ".join(call["url"] for call in calls)
+    # The query carries every facet the endpoint validates, plus the bbox.
+    sent = json.loads(calls[0]["kwargs"]["params"]["input"])["json"]
+    assert sent["query"] == "technical writer"
+    assert sent["page"] == 1
+    assert sent["benefits"] == []
+    assert (sent["north"], sent["south"]) == (40.9643, 40.4643)
+
+
+def test_bandana_answers_nothing_for_a_city_it_cannot_place(monkeypatch):
+    """Without a US centre the endpoint answers from anywhere, so it is not called."""
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("the endpoint must not be called")
+
+    monkeypatch.setattr(world_boards.requests, "get", _boom)
+
+    assert world_boards._bandana_search("technical writer", "Toronto, ON", 5, 45) == []
+    assert locale_boards.serves_place("bandana", "CA", "Toronto, ON") is False
 
 

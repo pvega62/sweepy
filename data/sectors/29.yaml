@@ -74,6 +74,10 @@ aliases:
 # Local titles. `staff nurse` is what a British board prints where an American
 # one prints `registered nurse`; it stays an alias above so it is recognized,
 # and it appears here so a UK profile actually asks a board for it.
+# Canadian wording. Ontario licenses a "registered practical nurse", which is
+# the licensed practical nurse, and registers psychiatric nursing separately.
+# A registered midwife has no canonical title in this group, so it stays out
+# rather than being filed under nursing.
 locales:
   en-GB:
     search:
@@ -89,6 +93,12 @@ locales:
     match:
       "licensed practical nurse": [auxiliar de enfermería]
       "nurse practitioner": [enfermero especialista]
+
+  en-CA:
+    search:
+      "licensed practical nurse": [registered practical nurse]
+    match:
+      "registered nurse": [registered psychiatric nurse]
 
 exclude_titles:
   - medical assistant

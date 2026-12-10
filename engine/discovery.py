@@ -10,13 +10,14 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
+from engine import board_health
 from engine import countries as _registry
 from engine.adapters import ADAPTERS
 from engine.cache import ResultCache, cache_key
 from engine.circuit_breaker import CircuitBreaker
 from engine.engine_defaults import DEFAULT_JOBSPY_SITES
 from engine.normalize import normalize_all
-from engine.resolve import is_search_url, resolve_posting_url
+from engine.resolve import is_aggregator_repost, is_search_url, resolve_posting_url
 from engine.salary import annual_max_amount, extract_pay
 from engine.sources import (
     LOCALE_SITES,
@@ -46,6 +47,7 @@ from engine.sources import (
     locale_city_hint,
     locale_serves_place,
     locale_sites_for,
+    merge_discovered,
     merge_harvested,
     searches_head_word,
     site_aliases,
@@ -384,9 +386,11 @@ def _frame_to_jobs(
             continue
 
         # Google Jobs stores the search query as the posting URL, so the link opens a
-        # results page. Resolve it to the employer's own posting before the card exists.
+        # results page. Aggregators such as Dice store a copy of a job the employer
+        # already lists. Both resolve to the employer's own posting before the card
+        # exists, which brings the full body and the direct apply link.
         search_url = url if is_search_url(url) else ""
-        if search_url:
+        if search_url or is_aggregator_repost(url):
             resolved = resolve_posting_url(title, str(_first(record, "company") or ""))
             if resolved:
                 url = resolved
@@ -492,8 +496,13 @@ def _board_reason(exc) -> str:
     text = str(exc)
     if "404" in text or "not found" in text.lower():
         return "board not found (404)"
-    if "403" in text or "429" in text:
-        return "board refused the request"
+    # These two read the same to a human but mean different things: a 429 clears
+    # on its own, a 403 needs a proxy. Naming them apart stops a user chasing the
+    # wrong fix.
+    if "429" in text:
+        return "rate limited (429)"
+    if "403" in text:
+        return "blocked (403)"
     if "timed out" in text.lower() or "timeout" in text.lower():
         return "board timed out"
     return text[:120] or exc.__class__.__name__
@@ -751,11 +760,19 @@ def _source_job_matches_filters(
 
 
 def _load_country_seeds(loader, country: str, **kwargs) -> List[str]:
-    """Call a seed loader with ``country`` while keeping zero-arg test stubs working."""
-    try:
-        return loader(country=country, **kwargs)
-    except TypeError:
-        return loader(**kwargs)
+    """Call a seed loader with every argument it accepts, tolerating older stubs.
+
+    The kwargs are offered widest first and dropped one step at a time, because
+    a test stub written as ``lambda: []`` must keep working.
+    """
+    attempts = [{**kwargs, "country": country}, dict(kwargs), {}]
+    for index, attempt in enumerate(attempts):
+        try:
+            return loader(**attempt)
+        except TypeError:
+            if index == len(attempts) - 1:
+                raise
+    return []
 
 
 def _configured_or_seeded(
@@ -764,11 +781,52 @@ def _configured_or_seeded(
     platform: str,
     country: str,
     seed_lists_enabled: bool,
+    recheck_boards: bool = False,
+    loader_kwargs: Optional[Dict] = None,
 ) -> List[str]:
+    """Boards to read for one platform: configured, else curated, plus discovered.
+
+    The discovered pool is appended in every branch, including the explicit-board
+    and seedless ones, because it is the user's own sweep output rather than a
+    bundled default. Boards recorded dead inside their TTL drop last, so neither a
+    curated line nor a discovered one re-probes a 404 every sweep.
+    """
     values = [str(value).strip() for value in (configured or []) if str(value).strip()]
-    if values or not seed_lists_enabled:
-        return values
-    return merge_harvested(_load_country_seeds(loader, country), platform, country)
+    if values:
+        boards = values
+    elif not seed_lists_enabled:
+        boards = []
+    else:
+        seeds = _load_country_seeds(loader, country, **(loader_kwargs or {}))
+        boards = merge_harvested(
+            seeds,
+            platform,
+            country,
+            sectors=(loader_kwargs or {}).get("sectors"),
+        )
+    boards = merge_discovered(boards, platform)
+    return drop_known_dead(boards, platform, recheck=recheck_boards)
+
+
+def drop_known_dead(
+    boards: List[str],
+    platform: str,
+    data_dir=None,
+    *,
+    recheck: bool = False,
+) -> List[str]:
+    """Remove tenants a previous sweep recorded as not-found and still fresh."""
+    if not boards:
+        return boards
+    try:
+        dead = board_health.load_dead(platform, data_dir, recheck=recheck)
+    except Exception as exc:  # noqa: BLE001 - the registry must never stop a sweep
+        log.debug("Dead-board registry unreadable for %s: %s", platform, exc)
+        return boards
+    if not dead:
+        return boards
+    return [board for board in boards if board not in dead]
+
 
 
 def _add_source_jobs(
@@ -803,6 +861,7 @@ def _discover_sources_core(
     report=None,
     country: str = "",
     local_titles: Optional[List[str]] = None,
+    recheck_boards: bool = False,
 ) -> Tuple[List[Dict], Dict[str, int]]:
     """Discover jobs from the deterministic (no-key) ATS sources.
 
@@ -845,7 +904,8 @@ def _discover_sources_core(
 
     if ashby_cfg.get("enabled", True) and platforms.get("ashby", True):
         ashby_orgs = _configured_or_seeded(
-            ashby_cfg.get("orgs"), load_ashby_orgs, "ashby", country, seed_lists_enabled
+            ashby_cfg.get("orgs"), load_ashby_orgs, "ashby", country, seed_lists_enabled,
+            recheck_boards=recheck_boards,
         )
         for org in ashby_orgs:
             try:
@@ -860,7 +920,8 @@ def _discover_sources_core(
 
     if workable_cfg.get("enabled", True) and platforms.get("workable", True):
         workable_slugs = _configured_or_seeded(
-            workable_cfg.get("slugs"), load_workable_slugs, "workable", country, seed_lists_enabled
+            workable_cfg.get("slugs"), load_workable_slugs, "workable", country, seed_lists_enabled,
+            recheck_boards=recheck_boards,
         )
         for slug in workable_slugs:
             try:
@@ -874,12 +935,19 @@ def _discover_sources_core(
                 time.sleep(_REQUEST_DELAY)
 
     if smartrecruiters_cfg.get("enabled", True) and platforms.get("smartrecruiters", True):
+        sr_sectors = [
+            str(code).strip()
+            for code in (smartrecruiters_cfg.get("sectors") or [])
+            if str(code).strip()
+        ]
         sr_slugs = _configured_or_seeded(
             smartrecruiters_cfg.get("slugs"),
             load_smartrecruiters_slugs,
             "smartrecruiters",
             country,
             seed_lists_enabled,
+            recheck_boards=recheck_boards,
+            loader_kwargs={"sectors": sr_sectors},
         )
         sr_country = str(smartrecruiters_cfg.get("country") or "").strip()
         sr_max_details = int(smartrecruiters_cfg.get("max_details", 40))
@@ -966,6 +1034,7 @@ def _discover_sources_core(
             "recruitee",
             country,
             seed_lists_enabled,
+            recheck_boards=recheck_boards,
         )
         if not tenants and country and seed_lists_enabled:
             log.info(
@@ -990,6 +1059,7 @@ def _discover_sources_core(
             "personio",
             country,
             seed_lists_enabled,
+            recheck_boards=recheck_boards,
         )
         if not tenants and country and seed_lists_enabled:
             log.info(
@@ -1014,6 +1084,7 @@ def _discover_sources_core(
             "rippling",
             country,
             seed_lists_enabled,
+            recheck_boards=recheck_boards,
         )
         if not slugs and country and seed_lists_enabled:
             log.info(
@@ -1050,7 +1121,8 @@ def _discover_sources_core(
                 "greenhouse",
                 country,
                 seed_lists_enabled,
-            )
+            recheck_boards=recheck_boards,
+        )
 
         concurrency = int(greenhouse_cfg.get("concurrency") or (20 if broad_mode else 1))
         if concurrency > 1 and len(greenhouse_boards) > 1:
@@ -1106,6 +1178,7 @@ def _discover_sources_core(
             "lever",
             country,
             seed_lists_enabled,
+            recheck_boards=recheck_boards,
         )
         for company in lever_companies:
             try:
@@ -1334,6 +1407,7 @@ def discover_sources(
     salary_from_description: bool = True,
     country: str = "",
     local_titles: Optional[List[str]] = None,
+    recheck_boards: bool = False,
 ) -> Tuple[List[Dict], Dict[str, int]]:
     """Run the native ATS readers through the orchestrator.
 
@@ -1358,6 +1432,7 @@ def discover_sources(
         "min_salary": min_salary,
         "deduplicate": deduplicate,
         "country": country,
+        "recheck_boards": recheck_boards,
     }
     cache = cache if cache is not None else build_cache(runtime)
     circuit = circuit or build_circuit(runtime)
@@ -1490,3 +1565,8 @@ def discover_engines(
         platform = job.get("platform", "Direct")
         counts[platform] = counts.get(platform, 0) + 1
     return jobs, counts
+
+
+
+
+

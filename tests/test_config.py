@@ -413,11 +413,82 @@ def test_odd_tile_count_centers_the_last_tile(monkeypatch):
     assert card_rows[-1].index("╭") > card_rows[0].index("╭")
 
 
+def test_api_search_menu_prompts_for_a_key_and_cadence(monkeypatch):
+    # The key prompt is a password field, and the cadence choice writes only
+    # profile fields: no credential ever reaches the YAML.
+    import engine.secrets as secrets
+    import engine.site_search as site_search
+
+    profile = {"search": {"titles": ["Technical Writer"] * 12}}
+    picks = iter(["Brave Search API (free monthly credit)", "Weekly rotation  ~1 boards each run"])
+    monkeypatch.setattr(cfg, "_menu", lambda *a, **k: next(picks, None))
+    monkeypatch.setattr(cfg, "_ask_secret", lambda message: "BSA_test_key_1234")
+    monkeypatch.setattr(
+        site_search, "search",
+        lambda *a, **k: [{"url": "https://boards.greenhouse.io/x/jobs/1"}],
+    )
+    monkeypatch.setattr(secrets, "store_secret", lambda key, **k: "Windows DPAPI")
+    monkeypatch.setattr(secrets, "mask", lambda key: "••••1234")
+
+    changed = cfg._edit_api_search(profile)
+
+    assert changed is True
+    assert profile["site_search"]["provider"] == "brave"
+    assert profile["site_search"]["cadence"] == "weekly"
+    assert profile["site_search"]["enabled"] is True
+    # The credential lives in the store, never in the profile.
+    assert "BSA_test_key_1234" not in str(profile)
+
+
+def test_api_search_aborts_when_the_key_is_rejected(monkeypatch):
+    import engine.site_search as site_search
+
+    profile = {"search": {"titles": ["Writer"]}}
+    monkeypatch.setattr(cfg, "_menu", lambda *a, **k: "Brave Search API (free monthly credit)")
+    monkeypatch.setattr(cfg, "_ask_secret", lambda message: "bad-key")
+    monkeypatch.setattr(site_search, "search", lambda *a, **k: [])
+    # The follow-up prompt defaults away from storing an unverified key.
+    monkeypatch.setattr(cfg, "_menu", lambda *a, **k: None)
+
+    assert cfg._edit_api_search(profile) is False
+    assert "site_search" not in profile
+
+
+def test_output_detail_writes_only_the_profile_key(monkeypatch):
+    profile = {}
+    monkeypatch.setattr(cfg, "_menu", lambda *a, **k: "Quiet    stage headers only")
+
+    assert cfg._edit_output_detail(profile) is True
+    assert profile["log"]["console"] == "quiet"
+
+
+def test_target_currency_writes_the_report_setting(monkeypatch):
+    profile = {"report": {"currency_conversion": {"enabled": True, "target": ""}}}
+    picks = iter(["Target currency (report.currency_conversion)", None])
+    monkeypatch.setattr(cfg, "_menu", lambda *a, **k: next(picks, None))
+    monkeypatch.setattr(cfg, "_ask_plain", lambda message, default="": "cad")
+
+    assert cfg._edit_scaling(profile) is True
+    assert profile["report"]["currency_conversion"] == {"enabled": True, "target": "CAD"}
+
+
+def test_target_currency_blank_hands_the_choice_back_to_the_country(monkeypatch):
+    profile = {"report": {"currency_conversion": {"enabled": True, "target": "USD"}}}
+    picks = iter(["Target currency (report.currency_conversion)", None])
+    monkeypatch.setattr(cfg, "_menu", lambda *a, **k: next(picks, None))
+    monkeypatch.setattr(cfg, "_ask_plain", lambda message, default="": "")
+
+    assert cfg._edit_scaling(profile) is True
+    assert profile["report"]["currency_conversion"]["target"] == ""
+
+
 def test_toolbox_keeps_secondary_actions_available():
     assert cfg._toolbox_choices() == [
         cfg.MENU_EDIT,
         cfg.MENU_SOURCES,
         cfg.MENU_ENGINES,
+        cfg.MENU_API_SEARCH,
+        cfg.MENU_OUTPUT_DETAIL,
         cfg.MENU_AGGREGATORS,
         cfg.MENU_DEBUG,
         cfg.MENU_HELP,

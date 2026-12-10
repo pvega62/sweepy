@@ -67,6 +67,8 @@ aliases:
 
 # Local titles. `personal assistant` is the British word for an executive
 # assistant, and `digitador` is what a Latin American board prints for data entry.
+# Canadian wording. A public-sector office administrator is an "administrative
+# officer".
 locales:
   en-GB:
     search:
@@ -116,6 +118,10 @@ locales:
       "executive assistant": [directiesecretaresse]
     match:
       "office manager": [officemanager]
+
+  en-CA:
+    search:
+      "administrative assistant": [administrative officer]
 
 exclude_titles:
   - sales associate

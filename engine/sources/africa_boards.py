@@ -14,7 +14,7 @@ three markets:
 * ``tnj`` — Tanitjobs, Tunisia. Twenty-three cards a page, each naming the
   employer and the city.
 
-Every request sends ``Sweepy/2.4`` unchanged. These three boards answer that
+Every request sends ``Sweepy/4.2`` unchanged. These three boards answer that
 agent, so nothing here pretends to be a browser. The boards that refused are
 named in the docs rather than worked around: Wuzzuf and Emploi.ma answer a
 Cloudflare "Just a moment" page, Rekrute answers ``access denied``, and PNet

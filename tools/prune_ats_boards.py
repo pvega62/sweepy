@@ -146,12 +146,18 @@ def prune(
     data_dir: Optional[Path] = None,
     include_harvested: bool = False,
     write: bool = False,
+    in_place: bool = False,
     workers: int = DEFAULT_WORKERS,
     timeout: float = DEFAULT_TIMEOUT,
     drop_empty: bool = False,
     emit=print,
 ) -> dict:
-    """Probe the seed lists, report the states, and write pruned copies."""
+    """Probe the seed lists, report the states, and write the pruned result.
+
+    By default the tool writes ``<name>.pruned.txt`` and leaves the seed alone, so
+    a diff is reviewable. ``in_place`` overwrites the seed file itself, which is
+    what a scheduled cleanup wants.
+    """
     base = Path(data_dir) if data_dir is not None else Path(DATA_DIR)
     names = list(platforms or SEED_FILES.keys())
     unknown_names = [name for name in names if name not in SEED_FILES]
@@ -193,7 +199,7 @@ def prune(
     for path, drop in by_file.items():
         original = path.read_text(encoding="utf-8", errors="replace").splitlines()
         kept, removed = prune_lines(original, drop)
-        target = _pruned_path(path)
+        target = path if in_place else _pruned_path(path)
         report["written"].append({"source": str(path), "target": str(target), "removed": removed})
         if write:
             target.write_text("\n".join(kept) + "\n", encoding="utf-8")
@@ -235,6 +241,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--include-harvested", action="store_true", help="Also probe <platform>_harvested.txt"
     )
     parser.add_argument("--write", action="store_true", help="Save the pruned lists")
+    parser.add_argument(
+        "--in-place",
+        action="store_true",
+        help="Overwrite the seed file instead of writing <name>.pruned.txt",
+    )
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument(
@@ -249,6 +260,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         data_dir=Path(args.data_dir) if args.data_dir else None,
         include_harvested=args.include_harvested,
         write=args.write,
+        in_place=args.in_place,
         workers=args.workers,
         timeout=args.timeout,
         drop_empty=args.drop_empty,
@@ -261,3 +273,5 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+

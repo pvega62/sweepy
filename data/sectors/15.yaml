@@ -72,6 +72,8 @@ aliases:
     - database engineer
     - database developer
 
+# Canadian wording. A Canadian board advertises the developer role as a
+# "programmer analyst".
 locales:
   es:
     search:
@@ -113,6 +115,10 @@ locales:
       "data analyst": [data analist]
     match:
       "systems administrator": [systeembeheerder]
+
+  en-CA:
+    search:
+      "software developer": [programmer analyst]
 
 exclude_titles:
   - sales engineer

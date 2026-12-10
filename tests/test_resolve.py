@@ -64,6 +64,65 @@ def test_returns_none_and_caches_a_miss(monkeypatch):
     assert len(calls) == first_round
 
 
+def test_aggregator_repost_detection():
+    assert resolve.is_aggregator_repost("https://www.dice.com/job-detail/abc-123")
+    assert resolve.is_aggregator_repost("https://jooble.org/jdp/-2088926828748566598")
+    assert resolve.is_aggregator_repost("https://www.careerbuilder.com/job-details/x")
+    assert resolve.is_aggregator_repost("https://www.adzuna.com/land/ad/5990697474")
+    assert not resolve.is_aggregator_repost("https://jobs.ashbyhq.com/astronomer/9f8188b1")
+    assert not resolve.is_aggregator_repost("https://builtin.com/job/technical-writer/1")
+    assert not resolve.is_aggregator_repost("/job-detail/abc")
+    assert not resolve.is_aggregator_repost("")
+
+
+def test_frame_to_jobs_resolves_a_dice_repost_to_the_employers_board(monkeypatch):
+    calls = []
+
+    def _resolve(title, company):
+        calls.append((title, company))
+        return "https://jobs.ashbyhq.com/astronomer/9f8188b1-b8f6-4110-86d4-998f9bebdc08"
+
+    monkeypatch.setattr(discovery, "resolve_posting_url", _resolve)
+    frame = pd.DataFrame([{
+        "id": "dice-1",
+        "site": "dice",
+        "job_url": "https://www.dice.com/job-detail/d761b7f3-aed3-49e1-961a-0636ec6fa1d4",
+        "title": "Documentation Engineer",
+        "company": "Astronomer",
+        "location": "Remote",
+        "description": "",
+    }])
+
+    jobs = discovery._frame_to_jobs(
+        frame, location="New York, NY", titles=["Documentation Engineer"], filter_titles=True
+    )
+
+    assert jobs[0]["url"].startswith("https://jobs.ashbyhq.com/astronomer/")
+    assert jobs[0]["platform"] == "Ashby"
+    # A repost is not a search link, so the unresolved flag stays clear either way.
+    assert jobs[0]["url_unresolved"] is False
+    assert calls == [("Documentation Engineer", "Astronomer")]
+
+
+def test_frame_to_jobs_keeps_a_repost_when_the_employer_board_has_no_match(monkeypatch):
+    monkeypatch.setattr(discovery, "resolve_posting_url", lambda title, company: None)
+    frame = pd.DataFrame([{
+        "id": "dice-2",
+        "site": "dice",
+        "job_url": "https://www.dice.com/job-detail/abc-123",
+        "title": "Technical Writer",
+        "company": "Unknown Co",
+        "location": "Remote",
+        "description": "",
+    }])
+
+    jobs = discovery._frame_to_jobs(
+        frame, location="New York, NY", titles=["Technical Writer"], filter_titles=True
+    )
+
+    assert jobs[0]["url"] == "https://www.dice.com/job-detail/abc-123"
+
+
 def test_frame_to_jobs_replaces_a_search_url_with_the_posting(monkeypatch):
     monkeypatch.setattr(
         discovery, "resolve_posting_url",

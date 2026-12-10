@@ -1,5 +1,6 @@
 import csv
 import datetime
+import logging
 import os
 import sys
 import time
@@ -85,6 +86,82 @@ def test_pipeline_logs_execution_method(tmp_path, monkeypatch, caplog):
     assert "Execution method: mcp" in caplog.text
 
 
+def test_pipeline_merges_board_search_postings(tmp_path, monkeypatch):
+    """A keyed board search is one more source, and its rows reach the report."""
+    import engine.site_search as site_search
+
+    _mock_engine(monkeypatch, _jobs(1))
+    seen = {}
+
+    def _capture(jobs, *args, **kwargs):
+        seen["urls"] = [str(job.get("url")) for job in jobs]
+        return list(jobs), 0
+
+    monkeypatch.setattr(swee, "filter_valid_jobs", _capture)
+    monkeypatch.setattr(
+        site_search,
+        "run_search",
+        lambda *a, **k: (
+            [
+                {
+                    "url": "https://boards.greenhouse.io/acme/jobs/1",
+                    "title": "Writer",
+                    "snippet": "Write the docs.",
+                }
+            ],
+            "site_search: 1 query pair(s), 1 posting(s)",
+        ),
+    )
+    profile = _profile(str(tmp_path))
+    profile["site_search"] = {"enabled": True, "provider": "brave"}
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert "https://boards.greenhouse.io/acme/jobs/1" in seen["urls"]
+
+
+def test_pipeline_hands_the_profile_provider_to_the_search_layer(tmp_path, monkeypatch):
+    """A SearXNG profile stores no key, so the provider settings must travel."""
+    import engine.site_search as site_search
+
+    _mock_engine(monkeypatch, _jobs(1))
+    seen = {}
+
+    def _run(*args, **kwargs):
+        seen.update(kwargs)
+        return [], "site_search: nothing to query"
+
+    monkeypatch.setattr(site_search, "run_search", _run)
+    profile = _profile(str(tmp_path))
+    profile["site_search"] = {
+        "enabled": True,
+        "provider": "searxng",
+        "base_url": "https://searx.example.com",
+        "cadence": "every_sweep",
+    }
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+    assert seen["settings"]["provider"] == "searxng"
+    assert seen["settings"]["base_url"] == "https://searx.example.com"
+    assert seen["cadence"] == "every_sweep"
+
+
+def test_pipeline_skips_the_board_search_when_the_layer_is_off(tmp_path, monkeypatch):
+    import engine.site_search as site_search
+
+    _mock_engine(monkeypatch, _jobs(1))
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("the search layer must not run when disabled")
+
+    monkeypatch.setattr(site_search, "run_search", _boom)
+    profile = _profile(str(tmp_path))
+    profile["site_search"] = {"enabled": False}
+
+    swee.run_sweep_pipeline(profile_dict=profile)
+
+
 def test_pipeline_enables_profile_debug_logging_when_not_verbose(tmp_path, monkeypatch):
     _mock_engine(monkeypatch, _jobs())
     profile = _profile(str(tmp_path))
@@ -155,9 +232,40 @@ def test_pipeline_backfills_missing_bodies_then_scores_again(tmp_path, monkeypat
 
     swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
 
-    assert calls == [{"limit": 40, "progress": None}]
+    assert calls == [{"limit": 40, "progress": None, "anchors": {}}]
     # One pass before the fetch, one after the text arrives.
     assert scores == [2, 2]
+
+
+def test_pipeline_harvests_employer_links_from_backfilled_pages(tmp_path, monkeypatch):
+    # A Dice page names the employer's own ATS board; the sweep must learn it so
+    # the next run reads that board natively.
+    harvested = []
+
+    def fake_backfill(jobs, **kwargs):
+        anchors = kwargs.get("anchors")
+        if anchors is not None:
+            anchors["https://www.dice.com/job-detail/1"] = [
+                "https://jobs.ashbyhq.com/astronomer/9f8188b1"
+            ]
+        for job in jobs:
+            job["description"] = "A" * 300
+        return len(jobs)
+
+    def fake_harvest(jobs, **kwargs):
+        harvested.append(kwargs.get("anchor_map") or {})
+        return {"ashby": 1}
+
+    _mock_engine(monkeypatch, _jobs(2))
+    monkeypatch.setattr(swee, "backfill_descriptions", fake_backfill)
+    monkeypatch.setattr(swee, "harvest_from_jobs", fake_harvest)
+
+    swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert harvested
+    assert harvested[-1]["https://www.dice.com/job-detail/1"] == [
+        "https://jobs.ashbyhq.com/astronomer/9f8188b1"
+    ]
 
 
 def test_pipeline_skips_backfill_when_disabled(tmp_path, monkeypatch):
@@ -1246,6 +1354,65 @@ def test_coverage_gaps_translate_machine_reasons():
     assert swee._describe_skip({}) == "failed"
 
 
+def test_120_greenhouse_gaps_render_as_one_line():
+    # The reference log printed 120 identical board lines; one grouped line says
+    # the same thing and is readable.
+    gaps = [
+        {"name": f"greenhouse:board{i}", "reason": "board not found (404)"} for i in range(120)
+    ]
+
+    lines = swee._group_skips(gaps)
+
+    assert len(lines) == 1
+    assert lines[0].startswith("greenhouse: 120 board(s) board not found (404)")
+    assert "(+116 more)" in lines[0]
+
+
+def test_gaps_group_by_engine_and_reason():
+    gaps = [
+        {"name": "greenhouse:one", "reason": "board not found (404)"},
+        {"name": "lever:two", "reason": "board not found (404)"},
+        {"name": "workday:three.wd5/Site", "reason": "rate limited (429)"},
+    ]
+
+    lines = swee._group_skips(gaps)
+
+    assert any(line.startswith("greenhouse:") for line in lines)
+    assert any(line.startswith("lever:") for line in lines)
+    assert any("rate limited (429)" in line for line in lines)
+
+
+def test_a_repeated_single_source_keeps_its_count():
+    lines = swee._group_skips([{"name": "jobspy:indeed", "reason": "no postings", "count": 3}])
+    assert lines == ["jobspy: no postings x3"]
+
+
+def test_console_mode_defaults_to_grouped():
+    assert swee.resolve_console_mode() == "grouped"
+
+
+def test_a_flag_beats_the_profile_key():
+    class Args:
+        quiet = True
+        verbose_sources = False
+
+    assert swee.resolve_console_mode(Args(), {"log": {"console": "verbose"}}) == "quiet"
+
+
+def test_the_profile_key_is_honoured():
+    assert swee.resolve_console_mode(None, {"log": {"console": "verbose"}}) == "verbose"
+
+
+def test_an_unknown_profile_key_falls_back_to_grouped():
+    assert swee.resolve_console_mode(None, {"log": {"console": "shouty"}}) == "grouped"
+
+
+def test_console_levels_are_ordered_quiet_loudest_threshold():
+    assert swee._CONSOLE_LEVELS["quiet"] == logging.WARNING
+    assert swee._CONSOLE_LEVELS["grouped"] == logging.INFO
+    assert swee._CONSOLE_LEVELS["verbose"] == logging.DEBUG
+
+
 def test_footer_leaves_the_area_filter_out_of_source_gaps(monkeypatch):
     result = {
         "skipped_sources": [
@@ -1258,3 +1425,4 @@ def test_footer_leaves_the_area_filter_out_of_source_gaps(monkeypatch):
     notes = swee._print_sweep_footer(result, lambda *_: None)
 
     assert notes == []
+

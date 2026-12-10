@@ -71,6 +71,8 @@ aliases:
 
 # Local titles. Britain keeps the ledger names: "purchase ledger clerk",
 # "sales ledger clerk", "credit controller", "chartered accountant".
+# Canadian wording. An accountant is a "chartered professional accountant", and
+# the bookkeeping role is advertised as a "payroll administrator".
 locales:
   en-GB:
     search:
@@ -83,6 +85,11 @@ locales:
       "procurement specialist": [buyer, purchasing officer]
     match:
       "compliance analyst": [compliance officer]
+
+  en-CA:
+    search:
+      "accountant": [chartered professional accountant]
+      "bookkeeper": [payroll administrator]
 
 exclude_titles:
   - software engineer

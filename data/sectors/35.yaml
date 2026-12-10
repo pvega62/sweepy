@@ -68,6 +68,8 @@ aliases:
 
 # Local titles. A British kitchen advertises "waiting staff", "bar staff", and
 # a "kitchen porter"; "chef de partie" is the line-cook station.
+# Canadian wording. A Canadian restaurant advertises a "food and beverage
+# server" where the American one says "server".
 locales:
   en-GB:
     search:
@@ -79,6 +81,10 @@ locales:
     match:
       "prep cook": [kitchen porter]
       "food service manager": [catering manager]
+
+  en-CA:
+    search:
+      "server": [food and beverage server]
 
 exclude_titles:
   - software engineer

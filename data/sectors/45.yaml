@@ -57,6 +57,7 @@ aliases:
 
 # Local titles. Britain hires a "farmhand" and a "stockman", and a nursery grows
 # plants under glass rather than in a greenhouse.
+# Canadian wording. A Canadian farm runs an "agricultural equipment operator".
 locales:
   en-GB:
     search:
@@ -65,6 +66,10 @@ locales:
       "greenhouse worker": [nursery worker, horticultural worker]
       "forestry technician": [forestry worker, arborist]
       "logging equipment operator": [harvester operator]
+
+  en-CA:
+    search:
+      "farm worker": [agricultural equipment operator]
 
 exclude_titles:
   - software engineer

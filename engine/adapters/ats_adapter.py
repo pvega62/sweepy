@@ -45,5 +45,6 @@ class AtsAdapter(ScraperAdapter):
             report=self.record_issue,
             country=query.get("country", ""),
             local_titles=query.get("local_titles") or [],
+            recheck_boards=bool(query.get("recheck_boards", False)),
         )
         return pd.DataFrame(jobs)

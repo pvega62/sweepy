@@ -130,15 +130,64 @@ def get_dependency_versions() -> str:
     return " | ".join(parts)
 
 
-def _configure_logging() -> None:
+CONSOLE_MODES = ("grouped", "verbose", "quiet")
+DEFAULT_CONSOLE_MODE = "grouped"
+
+# What the console handler shows per mode. The file handler always stays at DEBUG,
+# so the log on disk is identical whichever mode a run used: verbosity only moves
+# the stream, never the record.
+_CONSOLE_LEVELS = {
+    "grouped": logging.INFO,
+    "verbose": logging.DEBUG,
+    "quiet": logging.WARNING,
+}
+
+
+def resolve_console_mode(args=None, profile: Optional[dict] = None) -> str:
+    """Pick the console mode: CLI flag beats the profile key, which beats the default."""
+    if args is not None:
+        if getattr(args, "quiet", False):
+            return "quiet"
+        if getattr(args, "verbose_sources", False):
+            return "verbose"
+    chosen = str(((profile or {}).get("log") or {}).get("console") or "").strip().lower()
+    return chosen if chosen in CONSOLE_MODES else DEFAULT_CONSOLE_MODE
+
+
+def _configure_logging(mode: str = DEFAULT_CONSOLE_MODE) -> Optional[logging.Handler]:
+    """Attach the console handler at the level ``mode`` asks for.
+
+    Returns the handler so a later call can raise it, because the mode depends on
+    the profile, which is not loaded when the CLI starts.
+    """
     root = logging.getLogger("sweepy")
-    if root.handlers:
-        return
+    level = _CONSOLE_LEVELS.get(mode, logging.INFO)
+    for handler in root.handlers:
+        if isinstance(handler, logging.StreamHandler) and not isinstance(
+            handler, logging.FileHandler
+        ):
+            handler.setLevel(level)
+            return handler
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(message)s"))
+    handler.setLevel(level)
     root.addHandler(handler)
-    root.setLevel(logging.INFO)
+    root.setLevel(logging.DEBUG)
     root.propagate = False
+    return handler
+
+
+def apply_console_mode(mode: str) -> None:
+    """Apply a mode chosen after the profile loaded."""
+    root = logging.getLogger("sweepy")
+    level = _CONSOLE_LEVELS.get(mode, logging.INFO)
+    for handler in root.handlers:
+        if isinstance(handler, logging.StreamHandler) and not isinstance(
+            handler, logging.FileHandler
+        ):
+            handler.setLevel(level)
+            return
+    _configure_logging(mode)
 
 
 def _split_list(value: Optional[str]) -> list:
@@ -885,6 +934,54 @@ def main() -> None:
         metavar="TRACK",
         help="Resume track for --portfolio values that carry no TRACK= prefix",
     )
+    parser.add_argument(
+        "--discover-boards",
+        action="store_true",
+        help=(
+            "Grow the ATS board lists from employer names in the newest result file and the "
+            "Hacker News hiring thread, then exit. Writes confirmed slugs to data/sources/"
+        ),
+    )
+    parser.add_argument(
+        "--deep",
+        action="store_true",
+        help=(
+            "With --discover-boards, also walk the Internet Archive index, which names tenants "
+            "directly. Paced and resumable, so it takes minutes rather than seconds"
+        ),
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        metavar="N",
+        help="With --discover-boards, cap how many employer names one run probes",
+    )
+    parser.add_argument(
+        "--platforms",
+        metavar="NAMES",
+        help="With --discover-boards, comma-separated platforms to check (default: all seven)",
+    )
+    parser.add_argument(
+        "--recheck-boards",
+        action="store_true",
+        help="Probe boards a previous sweep recorded as not-found, ignoring the 7-day registry",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="Show stage headers and the closing block only; per-item detail goes to the log",
+    )
+    parser.add_argument(
+        "--verbose-sources",
+        action="store_true",
+        help="Show one line per source, board, and link check instead of grouped rollups",
+    )
+    parser.add_argument(
+        "--forget-search-key",
+        action="store_true",
+        help="Delete the stored search-provider key from the operating system's secret store",
+    )
 
     args = parser.parse_args()
 
@@ -911,12 +1008,53 @@ def main() -> None:
         print(check_for_updates())
         sys.exit(0)
 
+    if args.forget_search_key:
+        from engine import secrets as _secrets
+
+        try:
+            removed = _secrets.forget_secret()
+        except Exception as exc:  # noqa: BLE001 - a missing store is not a crash
+            print(f"Could not reach the secret store: {exc}")
+            sys.exit(1)
+        print(
+            "Deleted the stored search key."
+            if removed
+            else "No stored search key to delete."
+        )
+        sys.exit(0)
+
     if args.check_keys:
+        from engine import secrets as _secrets
+        from engine import site_search as _site_search
         from engine.adapters import keyed_api_adapter as _keyed
 
         print("Keyed services read a free key from an environment variable:")
         for line in _keyed.describe():
             print(f"  {line}")
+
+        # A SearXNG profile keeps its base URL, not a key, so the profile is the
+        # only place that can say whether the chosen provider is ready.
+        settings: dict = {}
+        try:
+            from engine.config import last_profile_path, load_config
+
+            remembered = last_profile_path()
+            if remembered:
+                settings = dict((load_config(remembered) or {}).get("site_search") or {})
+        except Exception as exc:  # noqa: BLE001 - a missing profile is not an error
+            log.debug("Could not read the last profile's site_search block: %s", exc)
+        provider, credential = _site_search.resolve_credentials(settings)
+        today = _site_search.QueryMeter().spent_today()
+        state = (
+            f"{today}/24 used today"
+            if credential
+            else "no credential; run Sweepy's Toolbox, Set up API search"
+        )
+        print("\nBoard-scoped search:")
+        shown = (
+            settings.get("base_url") if provider == "searxng" else _secrets.mask(credential)
+        )
+        print(f"  site_search: {provider}, {shown or 'none'}, {state}")
         if args.live:
             # A key that is set is not a key that works, and a rejected key
             # otherwise surfaces as an empty sweep. One request settles it.
@@ -969,6 +1107,11 @@ def main() -> None:
         _convert_document(args.convert)
         sys.exit(0)
 
+    if args.discover_boards:
+        _print_banner()
+        _run_board_discovery(args)
+        sys.exit(0)
+
     if args.docx:
         _print_banner()
         _convert_docx(args.docx)
@@ -999,6 +1142,7 @@ def main() -> None:
             backfill=not args.no_backfill,
             include_seen=args.include_seen,
             include_dead=args.include_dead,
+            recheck_boards=args.recheck_boards,
             reset_history=args.reset_history,
             args=args,
         )
@@ -1087,6 +1231,7 @@ def _run_from_cli(
     backfill: bool = True,
     include_seen: bool = False,
     include_dead: bool = False,
+    recheck_boards: bool = False,
     reset_history: bool = False,
     args=None,
 ) -> None:
@@ -1119,6 +1264,7 @@ def _run_from_cli(
             backfill=backfill,
             include_seen=include_seen,
             include_dead=include_dead,
+            recheck_boards=recheck_boards,
             execution_method="cli",
         )
     except FileNotFoundError as e:
@@ -1129,6 +1275,62 @@ def _run_from_cli(
 
     if profile_path:
         record_last_profile(profile_path)
+
+
+def _run_board_discovery(args=None) -> None:
+    """Grow the ATS board lists from employers the sweep already sees.
+
+    No ATS publishes a tenant directory, so a job seeker cannot be expected to
+    name the employer before the sweep runs. This reads the employer names already
+    on disk and in the monthly Hacker News hiring thread, and with ``--deep`` walks
+    the Internet Archive index, which names tenants directly. Only a board that
+    answers with a live posting reaches a seed file.
+    """
+    from engine.board_discovery import ACTIVE_PLATFORMS, run_discovery
+
+    platforms = ACTIVE_PLATFORMS
+    if args is not None and getattr(args, "platforms", None):
+        wanted = [
+            part.strip().lower()
+            for part in str(args.platforms).replace(";", ",").split(",")
+            if part.strip()
+        ]
+        unknown = [name for name in wanted if name not in ACTIVE_PLATFORMS]
+        if unknown:
+            print(f"Error: unknown platform(s): {', '.join(unknown)}")
+            print(f"Choose from: {', '.join(ACTIVE_PLATFORMS)}")
+            return
+        platforms = tuple(wanted) or ACTIVE_PLATFORMS
+
+    limit = None
+    if args is not None and getattr(args, "limit", None):
+        limit = max(1, int(args.limit))
+
+    deep = bool(getattr(args, "deep", False)) if args is not None else False
+
+    print("Discovering ATS boards (no seed file needed):")
+    if deep:
+        print("  * Deep mode: walking the Internet Archive index, which takes minutes")
+    try:
+        summary = run_discovery(
+            platforms=platforms,
+            hn_limit=limit or 150,
+            results_limit=limit or 150,
+            customers_limit=limit or 200,
+            max_companies=limit or None,
+            deep=deep,
+            emit=lambda line: print(line),
+        )
+    except Exception as exc:  # noqa: BLE001 - a discovery run must explain itself, not traceback
+        print(f"  [x] Discovery failed: {exc}")
+        return
+
+    added = summary.get("added") or {}
+    if added:
+        total = sum(int(value) for value in added.values())
+        print(f"  * Added {total} board(s). The next sweep reads them natively.")
+    print("")
+    print("Re-run discovery any time; it never removes a board.")
 
 
 def _print_recent_logs(log_dir: Optional[str]) -> None:
@@ -1201,6 +1403,43 @@ def _describe_skip(entry: dict) -> str:
     return _SKIP_REASONS.get(reason, reason)
 
 
+def _group_skips(skipped_sources: List[dict], names_cap: int = 4) -> List[str]:
+    """Collapse one line per board into one line per engine and reason.
+
+    A sweep that probes 620 Greenhouse slugs produces 120 identical failures, and
+    printing each one buries the five lines that matter. Grouping by engine and
+    reason keeps the coverage honest at a fraction of the noise.
+    """
+    groups: dict = {}
+    for entry in skipped_sources:
+        if entry.get("kind") == "area":
+            continue
+        name = str(entry.get("name") or "unknown")
+        engine, _, board = name.partition(":")
+        key = (engine or name, _describe_skip(entry))
+        bucket = groups.setdefault(key, {"boards": [], "count": 0})
+        hits = int(entry.get("count", 1) or 1)
+        bucket["count"] += hits
+        if board:
+            bucket["boards"].append(board)
+
+    lines = []
+    for (engine, reason), bucket in sorted(groups.items(), key=lambda kv: (-kv[1]["count"], kv[0])):
+        total = bucket["count"]
+        boards = bucket["boards"]
+        if len(boards) < 2:
+            times = f" x{total}" if total > 1 else ""
+            lines.append(f"{engine}: {reason}{times}")
+            continue
+        shown = ", ".join(boards[:names_cap])
+        more = f" (+{len(boards) - names_cap} more)" if len(boards) > names_cap else ""
+        if boards:
+            lines.append(f"{engine}: {len(boards)} board(s) {reason} — {shown}{more}")
+        else:
+            lines.append(f"{engine}: {total} attempt(s) {reason}")
+    return lines
+
+
 def _print_sweep_footer(result: dict, log_fn: Callable) -> list:
     """Close the sweep with what needs action and where the detail lives."""
     notes = []
@@ -1269,6 +1508,7 @@ def run_sweep_pipeline(
     backfill: bool = True,
     include_seen: bool = False,
     include_dead: bool = False,
+    recheck_boards: bool = False,
     execution_method: str = "direct",
     timestamp: Optional[str] = None,
 ) -> dict:
@@ -1308,6 +1548,9 @@ def run_sweep_pipeline(
     debug_enabled = os.environ.get("SWEEPY_DEBUG", "").strip().lower() in ("1", "true", "yes", "on")
     if config.get("debug") or debug_enabled:
         enable_debug_logging()
+
+    # The profile is loaded now, so the console mode it asks for can take effect.
+    apply_console_mode(resolve_console_mode(profile=config))
 
     name = config.get("name", "Job Seeker")
     search = config.get("search", {})
@@ -1365,6 +1608,20 @@ def run_sweep_pipeline(
     })
 
     sources = config.get("sources", {}) or {}
+    # A sector selection narrows the SmartRecruiters seed list, whose bundled
+    # employers are hourly-workforce companies: a technical-writing profile read
+    # 14,000 of their postings for 2 matches. The codes travel as a config value
+    # so an explicit `sources.smartrecruiters.slugs` still wins.
+    sector_codes = [
+        str(label.get("code") or "").strip()
+        for label in sector_labels
+        if str(label.get("code") or "").strip()
+    ]
+    if sector_codes:
+        sources = dict(sources)
+        sr_config = dict(sources.get("smartrecruiters") or {})
+        sr_config.setdefault("sectors", sector_codes)
+        sources["smartrecruiters"] = sr_config
     runtime = normalize_sources(config)
     extra_engines = [e for e in runtime["enabled"] if e not in ("jobspy", "ats")]
     cache = build_cache(runtime)
@@ -1465,6 +1722,7 @@ def run_sweep_pipeline(
             salary_from_description=salary_from_description, filter_titles=filter_titles,
             distance_miles=distance_miles, query_titles=query_titles,
             country=search_country,
+            recheck_boards=recheck_boards,
         )
         source_jobs, source_counts = discover_sources(
             sources, titles, location, remote_only, include_hybrid, min_salary,
@@ -1473,10 +1731,66 @@ def run_sweep_pipeline(
             salary_from_description=salary_from_description,
             country=search_country,
             local_titles=planned.get("extra_queries") or [],
+            recheck_boards=recheck_boards,
         )
         for plat_name, count in source_counts.items():
             native_counts[plat_name] = native_counts.get(plat_name, 0) + count
-        return native_jobs + source_jobs, native_counts
+        search_jobs, search_counts = _site_search_phase()
+        for plat_name, count in search_counts.items():
+            native_counts[plat_name] = native_counts.get(plat_name, 0) + count
+        return native_jobs + source_jobs + search_jobs, native_counts
+
+    def _site_search_phase():
+        """Board-hosted postings from the user's own search key, if one is stored.
+
+        This is an accelerator, never a dependency: a missing key, a refusal, or
+        a malformed answer returns no rows and one log line, and the sweep
+        finishes without it.
+        """
+        settings = config.get("site_search") or {}
+        if not settings.get("enabled", True):
+            return [], {}
+        from engine import site_search as search_layer
+
+        meter = search_layer.QueryMeter()
+        postings, note = search_layer.run_search(
+            query_titles or titles,
+            cadence=str(settings.get("cadence") or search_layer.DEFAULT_CADENCE),
+            rotate_days=int(settings.get("rotate_days") or 7),
+            sweep_index=search_layer.next_sweep_index(profile_stem),
+            queries_per_sweep=int(settings.get("queries_per_sweep") or 0),
+            location=location,
+            limit=int(settings.get("limit") or 20),
+            cache_hours=int(settings.get("cache_hours") or search_layer.CACHE_HOURS),
+            meter=meter,
+            settings=settings,
+        )
+        meter.save()
+        if not postings:
+            log.debug(note)
+            return [], {}
+        log_fn(f"  * {note} ({meter.summary()})")
+        rows = []
+        for item in postings:
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            rows.append(
+                {
+                    "id": url,
+                    "platform": "Board search",
+                    "url": url,
+                    "title": str(item.get("title") or item.get("query_title") or ""),
+                    "company": "",
+                    "location": "",
+                    "description": str(item.get("snippet") or ""),
+                    "min_amount": 0.0,
+                    "max_amount": 0.0,
+                    "currency": "",
+                    "needs_description": not item.get("snippet"),
+                }
+            )
+        return rows, {"Board search": len(rows)}
 
     overlap = bool((runtime.get("orchestrator") or {}).get("parallel_engines", True))
     if extra_engines and overlap:
@@ -1607,14 +1921,12 @@ def run_sweep_pipeline(
     for plat_name, count in platform_counts.items():
         dots = "." * max(3, 25 - len(plat_name))
         log_fn(f"  -> Searching {plat_name}{dots} Found {count} postings")
-    # Name every source that returned nothing; otherwise a refused board hides
-    # behind a healthy-looking total and the coverage reads as complete.
+    # Name every source that returned nothing, but group them: 131 lines of one
+    # board each told a user less than five lines of "greenhouse: 120 boards".
     if skipped_sources:
         log_fn("  Coverage gaps (excluded from the counts above):")
-        for entry in skipped_sources:
-            hits = int(entry.get("count", 1) or 1)
-            times = f" x{hits}" if hits > 1 else ""
-            log_fn(f"    [x] {entry.get('name', 'unknown')}: {_describe_skip(entry)}{times}")
+        for line in _group_skips(skipped_sources):
+            log_fn(f"    [x] {line}")
     log_fn(f"  * Total discovered: {len(jobs)} postings")
     discovered_total = len(jobs)
     previously_seen_count = 0
@@ -1790,6 +2102,7 @@ def run_sweep_pipeline(
     # score again with the text they returned.
     backfill_enabled = bool(search.get("backfill", backfill))
     backfill_limit = int(search.get("backfill_limit") or 40)
+    page_anchors = {}
     if backfill_enabled and backfill_limit > 0:
         missing_bodies = sum(
             1 for job in valid_jobs if len(str(job.get("description") or "").strip()) < 40
@@ -1803,12 +2116,25 @@ def run_sweep_pipeline(
                 valid_jobs,
                 limit=backfill_limit,
                 progress=progress,
+                anchors=page_anchors,
             )
             if filled:
                 log_fn(f"  * Recovered {filled} posting bodies; scoring again with the full text")
                 scored_jobs, extracted_keywords = _score(valid_jobs)
             else:
                 log_fn("  * No posting text recovered; scores stay on titles alone")
+            # The pages just downloaded name the employer's own ATS board, which a
+            # sweep otherwise never learns. Harvesting here is a dict scan over
+            # HTML already in memory, and it feeds the next sweep's board lists.
+            if page_anchors:
+                try:
+                    anchored = harvest_from_jobs(valid_jobs, anchor_map=page_anchors)
+                except Exception as exc:  # noqa: BLE001 - harvesting never aborts a sweep
+                    log.debug("Anchor harvest skipped: %s", exc)
+                    anchored = {}
+                if anchored:
+                    summary = ", ".join(f"{k} +{v}" for k, v in sorted(anchored.items()))
+                    log_fn(f"  * Employer links named {summary} board(s) for next time")
 
     # Hourly work filters on the schedule first: a role that names a shift the
     # searcher cannot work is not a match at any wage. Both filters read the
@@ -2023,3 +2349,7 @@ def run_sweep_pipeline(
 
 if __name__ == "__main__":
     main()
+
+
+
+

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import List, Optional
+from typing import List, Optional, Set
 
 from engine.sources.ashby import fetch_ashby_org
 from engine.sources.builtinnyc import fetch_builtin
@@ -66,7 +66,60 @@ def load_harvested(platform: str) -> List[str]:
     return _load_lines(f"{platform}_harvested.txt", base_dir=HARVESTED_DIR)
 
 
-def merge_harvested(curated: List[str], platform: str, country: str = "") -> List[str]:
+def load_discovered(platform: str) -> List[str]:
+    """Tenants a discovery run confirmed, kept apart from the curated seeds.
+
+    A sweep reads this pool even when ``sources.seed_lists.enabled`` is false,
+    because it is the user's own output rather than a bundled default. Hiding it
+    behind the seed-list gate would strand the seedless profiles the discovery
+    work exists for.
+    """
+    return _load_lines(f"{platform}_discovered.txt", base_dir=HARVESTED_DIR)
+
+
+def merge_discovered(tenants: List[str], platform: str) -> List[str]:
+    """Append the discovered pool to a board list, preserving order and case-insensitive dedupe."""
+    merged = list(tenants)
+    seen = {str(value).casefold() for value in merged}
+    for slug in load_discovered(platform):
+        if slug.casefold() not in seen:
+            seen.add(slug.casefold())
+            merged.append(slug)
+    return merged
+
+
+def _country_set(country: str) -> Optional[Set[str]]:
+    """The country tags a harvest line may carry, or ``None`` for no filter.
+
+    Mirrors ``_values_for_country`` with ``include_untagged=False``, which is what
+    the harvested pool has always used: the pool does not know where an untagged
+    board hires, so reading it costs a request the area filter throws away.
+    """
+    wanted = str(country or "").strip().upper()
+    if not wanted:
+        return None
+    return {wanted, "ALL"}
+
+
+def _serves_sector(entry: dict, wanted: Set[str]) -> bool:
+    """Whether a seed line is worth reading for the sectors a profile selected.
+
+    A line that declares the sectors it serves is read only for those. A line
+    that declares none is read only when the profile named no sector at all: an
+    untagged employer says nothing about what it hires for, and guessing would
+    bring back the noise the tag exists to remove.
+    """
+    if not wanted:
+        return True
+    return bool(entry.get("sectors") & wanted)
+
+
+def merge_harvested(
+    curated: List[str],
+    platform: str,
+    country: str = "",
+    sectors=None,
+) -> List[str]:
     """Merge the harvested pool into a curated seed list.
 
     A harvested line can carry the same country tag a curated seed can. With a
@@ -75,11 +128,21 @@ def merge_harvested(curated: List[str], platform: str, country: str = "") -> Lis
     reading it costs a request the area filter then throws away. A Singapore
     sweep read three German Personio boards and reported 63 postings it dropped
     one line later, which is what this rule stops.
+
+    ``sectors`` narrows the pool the same way the curated list is narrowed, so a
+    sector-scoped platform cannot be re-broadened by its own harvest output.
     """
+    wanted = {str(code).strip() for code in (sectors or []) if str(code).strip()}
+    allowed = _country_set(country)
     seen = {s.casefold() for s in curated}
     merged = list(curated)
     entries = _load_seed_entries(f"{platform}_harvested.txt", base_dir=HARVESTED_DIR)
-    for slug in _values_for_country(entries, country):
+    for entry in entries:
+        if allowed is not None and entry["country"] not in allowed:
+            continue
+        if not _serves_sector(entry, wanted):
+            continue
+        slug = entry["value"]
         if slug.casefold() not in seen:
             seen.add(slug.casefold())
             merged.append(slug)
@@ -98,10 +161,24 @@ def load_workable_slugs(country: str = "") -> List[str]:
     )
 
 
-def load_smartrecruiters_slugs(country: str = "") -> List[str]:
-    return _values_for_country(
-        _load_seed_entries("smartrecruiters_slugs.txt"), country, include_untagged=True
-    )
+def load_smartrecruiters_slugs(country: str = "", sectors=None) -> List[str]:
+    """SmartRecruiters identifiers, narrowed to the profile's sectors.
+
+    The platform skews toward employers with huge hourly workforces: the
+    bundled list is inspection, security, facilities, hotels, and global
+    manufacturers, and reading it for a technical-writing profile cost 18
+    seconds and roughly 14,000 postings for 2 matches. A line may carry a
+    ``sect:53,43`` tag naming the sectors it serves, and a profile that selected
+    sectors reads only the lines that serve them. A profile that selected none
+    reads every line, which is the behaviour before this rule existed.
+    """
+    wanted = {str(code).strip() for code in (sectors or []) if str(code).strip()}
+    entries = [
+        entry
+        for entry in _load_seed_entries("smartrecruiters_slugs.txt")
+        if _serves_sector(entry, wanted)
+    ]
+    return _values_for_country(entries, country, include_untagged=True)
 
 
 def load_greenhouse_boards(broad: bool = False, country: str = "") -> List[str]:
@@ -150,11 +227,26 @@ def _load_seed_entries(filename: str, base_dir: Optional[str] = None) -> List[di
                 continue
             fields = [part.strip() for part in note.split(",") if part.strip()]
             country = ""
+            sectors = set()
             if fields:
                 tail = fields[-1]
                 if tail.upper() == "ALL" or (len(tail) == 2 and tail.isalpha() and tail.isupper()):
                     country = tail.upper()
-            entries.append({"value": value, "country": country, "note": note.strip()})
+            for field in fields:
+                if field.lower().startswith("sect:"):
+                    sectors = {
+                        code.strip()
+                        for code in field.split(":", 1)[1].split("+")
+                        if code.strip()
+                    }
+            entries.append(
+                {
+                    "value": value,
+                    "country": country,
+                    "note": note.strip(),
+                    "sectors": sectors,
+                }
+            )
     return entries
 
 
@@ -284,5 +376,7 @@ __all__ = [
     "load_builtin_categories",
     "load_harvested",
     "merge_harvested",
+    "load_discovered",
+    "merge_discovered",
     "seed_catalog",
 ]

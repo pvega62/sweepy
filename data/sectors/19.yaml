@@ -64,6 +64,13 @@ aliases:
     - quality assurance analyst
     - stability analyst
 
+# Canadian wording. A professional agrologist is the Canadian title for the
+# environmental-science role this group calls an environmental scientist.
+locales:
+  en-CA:
+    search:
+      "environmental scientist": [agrologist]
+
 exclude_titles:
   - software engineer
   - registered nurse

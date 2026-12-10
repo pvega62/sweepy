@@ -19,15 +19,25 @@ def format_compensation(job: dict) -> str:
     sym = "$" if curr == "USD" else curr + " "
     period = str(job.get("salary_period") or "year").lower()
     unit = {"hour": "/ hour", "day": "/ day", "week": "/ week", "month": "/ month"}.get(period, "/ year")
+    converted = _converted_suffix(job)
     if min_amt and max_amt and min_amt != max_amt:
-        return f"{sym}{int(min_amt):,} - {sym}{int(max_amt):,} {unit}"
+        return f"{sym}{int(min_amt):,} - {sym}{int(max_amt):,} {unit}{converted}"
     elif max_amt and not min_amt:
-        return f"Up to {sym}{int(max_amt):,} {unit}"
+        return f"Up to {sym}{int(max_amt):,} {unit}{converted}"
     elif min_amt and not max_amt:
-        return f"From {sym}{int(min_amt):,} {unit}"
+        return f"From {sym}{int(min_amt):,} {unit}{converted}"
     elif min_amt and max_amt:
-        return f"{sym}{int(min_amt):,} {unit}"
+        return f"{sym}{int(min_amt):,} {unit}{converted}"
     return "Competitive / Not Disclosed"
+
+
+def _converted_suffix(job: dict) -> str:
+    """The display-only converted pay, appended to the posting's own figure."""
+    converted = str(job.get("converted_comp") or "").strip()
+    if not converted:
+        return ""
+    as_of = str(job.get("fx_as_of") or "").strip()
+    return f" (≈ {converted}{f' @ {as_of}' if as_of else ''})"
 
 def create_job_card(job: dict, rank: int, styles: dict) -> Table:
     title = job.get("title", "Untitled Role")

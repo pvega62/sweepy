@@ -12,6 +12,7 @@ COMMON_COLUMNS = [
     "company",
     "location",
     "url",
+    "apply_url",
     "source",
     "posted_at",
     "salary_min",
@@ -27,7 +28,10 @@ _ALIASES = {
     "title": ("title", "job_title", "name"),
     "company": ("company", "company_name", "employer"),
     "location": ("location", "city"),
-    "url": ("url", "job_url", "apply_url", "link"),
+    # ``job_url_direct`` is the employer's own posting, which an aggregator
+    # supplies beside its own copy. It sits last so a real URL always wins, and
+    # ``to_common`` promotes it to ``apply_url`` when nothing else claims that.
+    "url": ("url", "job_url", "apply_url", "link", "job_url_direct"),
     "posted_at": ("posted_at", "date_posted", "posted", "published_at"),
     "salary_min": ("salary_min", "min_amount"),
     "salary_max": ("salary_max", "max_amount"),
@@ -45,6 +49,55 @@ def _column(frame: pd.DataFrame, names: Sequence[str]) -> pd.Series:
     return pd.Series([None] * len(frame), index=frame.index, dtype=object)
 
 
+def _resolve_relative(url: str, host: str) -> str:
+    """Join a bare path onto its board's host; leave anything else alone."""
+    text = str(url or "").strip()
+    if not text.startswith("/") or not host:
+        return text
+    return host.rstrip("/") + text
+
+
+# Boards whose reader hands back a path instead of a full URL. jobdrop's Dice
+# reader takes the search card's ``href`` (``/job-detail/<uuid>``) and only falls
+# back to its base constant when the href is missing, so every Dice row arrives
+# relative. Resolving here keeps the posting addressable for the link check and
+# for the report.
+_POSTING_HOSTS = {
+    "dice": "https://www.dice.com",
+    "careerbuilder": "https://www.careerbuilder.com",
+    "builtin": "https://builtin.com",
+    "jooble": "https://jooble.org",
+    "adzuna": "https://www.adzuna.com",
+}
+
+
+def _absolutize(frame: pd.DataFrame) -> pd.Series:
+    """Return the ``url`` column with relative paths joined to their board."""
+    url = _column(frame, ("url", "job_url", "apply_url", "link")).fillna("").astype(str)
+    site = _column(frame, ("site", "platform", "source")).fillna("").astype(str)
+    resolved = []
+    for raw_url, raw_site in zip(url, site):
+        host = _POSTING_HOSTS.get(raw_site.strip().lower(), "")
+        resolved.append(_resolve_relative(raw_url, host))
+    return pd.Series(resolved, index=frame.index, dtype=object)
+
+
+def _direct_apply(frame: pd.DataFrame) -> pd.Series:
+    """Return the employer's own posting URL per row, or an empty string.
+
+    jobdrop supplies ``job_url_direct`` when it read the employer link off an
+    aggregator page. That link is the one worth keeping, so it fills
+    ``apply_url`` whenever the frame has no explicit value for it.
+    """
+    direct = _column(frame, ("job_url_direct",)).fillna("").astype(str).str.strip()
+    existing = _column(frame, ("apply_url",)).fillna("").astype(str).str.strip()
+    return pd.Series(
+        [have if have else url for have, url in zip(existing, direct)],
+        index=frame.index,
+        dtype=object,
+    )
+
+
 def to_common(frame: Optional[pd.DataFrame], source: str) -> pd.DataFrame:
     """Map one engine's frame onto the common schema, keeping its extra columns."""
     if frame is None or len(frame) == 0:
@@ -54,6 +107,8 @@ def to_common(frame: Optional[pd.DataFrame], source: str) -> pd.DataFrame:
     out = pd.DataFrame(index=frame.index)
     for column, aliases in _ALIASES.items():
         out[column] = _column(frame, aliases)
+    out["url"] = _absolutize(frame)
+    out["apply_url"] = _direct_apply(frame)
     out["source"] = _column(frame, ("source",)).where(
         _column(frame, ("source",)).notna(), source
     )

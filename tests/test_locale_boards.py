@@ -76,7 +76,9 @@ def _ba_payload(*titles):
 def test_each_board_names_the_countries_it_serves():
     assert locale_boards.sites_for("SG") == ("mcf",)
     assert locale_boards.sites_for("DE") == ("ba",)
-    assert locale_boards.sites_for("US") == ()
+    # Bandana is the one board that answers for the United States, and it needs
+    # a resolvable city centre before it answers at all.
+    assert locale_boards.sites_for("US") == ("bandana",)
     assert locale_boards.serves("mcf", "sg") is True
     assert locale_boards.serves("mcf", "DE") is False
     assert locale_boards.serves("nope", "SG") is False

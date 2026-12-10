@@ -59,6 +59,8 @@ aliases:
 
 # Local titles. Britain says "caretaker" where the American market says
 # "janitor", and "groundsman" where it says "groundskeeper".
+# Canadian wording. A commercial building is run by a "building operator", and
+# the trade is advertised as a "caretaker" as often as a custodian.
 locales:
   en-GB:
     search:
@@ -70,6 +72,10 @@ locales:
       "cleaning supervisor": [cleaning team leader]
     match:
       "porter": [hospital porter]
+
+  en-CA:
+    search:
+      "custodian": [building operator, caretaker]
 
 exclude_titles:
   - software engineer

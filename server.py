@@ -280,6 +280,24 @@ def _profile_for_export(profile_stem: Optional[str], fallback_name: str) -> dict
     return fallback
 
 
+def _resolve_profile_for_read() -> Optional[str]:
+    """The profile a read-only tool should consult: the saved one, else the last used.
+
+    Used by ``site_search`` to fill in titles when the caller names none.
+    """
+    for suffix in (".yaml", ".yml"):
+        path = os.path.join(_WORKSPACE, "profiles", f"tech_writer{suffix}")
+        if os.path.exists(path):
+            return path
+    try:
+        from engine.config import last_profile_path
+
+        remembered = last_profile_path()
+    except Exception:  # noqa: BLE001 - a missing helper must not break a read
+        remembered = None
+    return remembered if remembered and os.path.exists(remembered) else None
+
+
 def _validate_runtime_config(
     cache_config: Optional[dict],
     orchestrator_config: Optional[dict],
@@ -831,6 +849,9 @@ def _locale_catalog(country: str, location: str) -> List[dict]:
                 "countries": [str(code) for code in spec.get("countries") or ()],
                 "regions": [str(code) for code in spec.get("regions") or ()],
                 "homepage": spec.get("homepage") or "",
+                "currency": spec.get("currency") or "",
+                "market": spec.get("market") or "",
+                "search": callable(spec.get("search")),
                 "timeout_seconds": site_timeout(site),
                 "head_word": bool(spec.get("head_word")),
                 "aliases": [str(term) for term in spec.get("aliases") or ()],
@@ -1376,6 +1397,56 @@ def _sweep_payload(job: "_SweepJob") -> str:
     )
 
 
+def secrets_state() -> dict:
+    """The key store's state, imported lazily so a missing keychain never breaks import."""
+    from engine import secrets
+
+    return secrets.configured()
+
+
+def _site_search_state(profile_path: Optional[str] = None) -> dict:
+    """Report whether the keyed search API is configured, without revealing the key.
+
+    The agent needs this to decide whether to delegate the search to Sweepy or run
+    it with its own tools and pass the results to ``import_jobs``. The provider and
+    the cadence come from the profile, because a SearXNG profile stores its base
+    URL there and calling Brave with it would answer nothing.
+    """
+    try:
+        from engine import site_search
+
+        settings: dict = {}
+        resolved = profile_path or _resolve_profile_for_read()
+        if resolved:
+            try:
+                settings = dict(load_config(resolved).get("site_search") or {})
+            except Exception as exc:  # noqa: BLE001 - a bad profile must not break a read
+                log.debug("site_search settings unreadable for %s: %s", resolved, exc)
+        provider, credential = site_search.resolve_credentials(settings)
+        state = secrets_state()
+        ready = bool(credential)
+        return {
+            "configured": ready,
+            "provider": provider,
+            "backend": state["backend"] if provider != "searxng" else "profile base_url",
+            "source": state["source"] if provider != "searxng" else (
+                "environment" if os.environ.get("SWEEPY_SEARXNG_URL") else "profile"
+            ),
+            "masked_key": state["masked"] if provider != "searxng" else "(none needed)",
+            "profile_path": resolved or "",
+            "hosts": list(site_search.HOSTS.values()),
+            "cadence": str(settings.get("cadence") or site_search.DEFAULT_CADENCE),
+            "rotate_days": int(settings.get("rotate_days") or 7),
+            "queries_per_sweep": int(settings.get("queries_per_sweep") or 0),
+            "fallback": (
+                "No key: search with your own tools, then call import_jobs with the postings."
+            ),
+        }
+    except Exception as exc:  # noqa: BLE001 - a catalog read must never fail
+        log.debug("site_search state unavailable: %s", exc)
+        return {"configured": False, "error": str(exc)}
+
+
 def _ok(**fields) -> str:
     payload = {"status": "ok"}
     payload.update(fields)
@@ -1463,6 +1534,7 @@ def engine_catalog(
             engines=_engine_catalog_rows(runtime, resolved_country),
             locale_boards=_locale_catalog(resolved_country, place),
             native_readers=seed_catalog(resolved_country),
+            site_search=_site_search_state(resolved),
             profile=profile_block,
             guidance=(
                 "This tool reports evidence and does not choose. Pick the engines and "
@@ -1470,7 +1542,9 @@ def engine_catalog(
                 "state, is the engine installed or keyed, and is the board worth the "
                 "requests? Then call configure_engines with engines, boards, and "
                 "locale_sites, or pass the same three to create_profile. Locale boards "
-                "stay off until you name them."
+                "stay off until you name them. site_search reports whether a keyed "
+                "search API is configured: when it is not, search with your own tools "
+                "and pass the results to import_jobs."
             ),
         )
     except _EXPECTED as exc:
@@ -2871,6 +2945,122 @@ def _submit_judgment_batch(judgments: List[dict]) -> str:
     if applied:
         _persist_session(_session_dir)
     return _ok(applied=len(applied), jobs=applied, rejected=rejected)
+
+
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+))
+def site_search(
+    titles: str = "",
+    location: str = "",
+    hosts: str = "",
+    limit: int = 50,
+) -> str:
+    """
+    Runs the configured `site:` search across ATS job boards and returns postings.
+
+    Use this when a normal sweep is thin and you want ATS-hosted postings for a title
+    without guessing employer names. One query against a board host returns live
+    postings across every tenant on it, because a search engine with `site:` answers
+    the question a seed file cannot.
+
+    This needs a key, configured in Sweepy's toolbox under "Set up API search"
+    (Brave, Tavily, or your own SearXNG URL). The toolbox validates the key with a live
+    query before it stores it, encrypted, in the operating system's secret store.
+
+    Without a key this returns `configured: false` and the fallback: search with your
+    own tools, then call `import_jobs` with what you verified. This tool mutates no
+    session state; the caller decides whether to import the results.
+
+    Args:
+        titles: Comma-separated job titles to search. Empty uses the profile's titles.
+        location: Optional place to include in the query, such as "New York, NY".
+        hosts: Comma-separated board hosts to query (greenhouse, lever, ashby,
+            recruitee, personio, workday, rippling). Empty queries all of them.
+        limit: Maximum postings to return.
+
+    Returns:
+        JSON string with postings, queries_spent, cache_hits, providers, and notes.
+    """
+    try:
+        from engine import site_search as search_layer
+
+        resolved = _resolve_profile_for_read()
+        settings: dict = {}
+        if resolved:
+            try:
+                settings = dict(load_config(resolved).get("site_search") or {})
+            except Exception as exc:  # noqa: BLE001 - a bad profile must not fail the tool
+                log.debug("site_search settings unreadable for %s: %s", resolved, exc)
+        provider, credential = search_layer.resolve_credentials(settings)
+        if not credential:
+            return _ok(
+                configured=False,
+                postings=[],
+                queries_spent=0,
+                cache_hits=0,
+                notes=[
+                    "No search key is configured. Open Sweepy's toolbox and choose "
+                    "'Set up API search', or set SWEEPY_BRAVE_KEY, SWEEPY_TAVILY_KEY, "
+                    "or SWEEPY_SEARXNG_URL. Alternatively search with your own tools "
+                    "and call import_jobs."
+                ],
+            )
+
+        profile_titles: List[str] = []
+        if resolved:
+            search_cfg = load_config(resolved).get("search") or {}
+            profile_titles = [str(t) for t in (search_cfg.get("titles") or []) if str(t).strip()]
+
+        wanted = (
+            [part.strip() for part in str(titles).split(",") if part.strip()]
+            if str(titles).strip()
+            else profile_titles
+        )
+        if not wanted:
+            return _err("No titles given and the profile has none; pass titles.")
+
+        chosen_hosts = [
+            part.strip() for part in str(hosts).split(",") if part.strip()
+        ] or list(search_layer.HOSTS.values())
+
+        meter = search_layer.QueryMeter()
+        postings, note = search_layer.run_search(
+            wanted,
+            cadence="every_sweep",
+            location=str(location or ""),
+            hosts=chosen_hosts,
+            meter=meter,
+            settings=settings,
+        )
+        meter.save()
+        kept = [
+            {
+                "title": row.get("title") or "",
+                "url": row.get("url") or "",
+                "host": row.get("host") or "",
+                "snippet": row.get("snippet") or "",
+                "query_title": row.get("query_title") or "",
+            }
+            for row in postings[: max(1, int(limit))]
+        ]
+        return _ok(
+            configured=True,
+            postings=kept,
+            queries_spent=meter.spent,
+            cache_hits=meter.cached,
+            providers=[provider],
+            notes=[note, "Call import_jobs to keep any of these in the session."],
+        )
+    except _EXPECTED as exc:
+        _note_rejection(exc)
+        return _err(str(exc))
+    except Exception as exc:
+        log.exception("site_search failed")
+        return _err(str(exc))
 
 
 @mcp.tool(annotations=ToolAnnotations(

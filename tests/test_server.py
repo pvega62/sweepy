@@ -30,6 +30,7 @@ def test_every_tool_declares_complete_behavior_annotations():
         "get_jobs": (False, False, True, False),
         "submit_judgments": (False, True, True, False),
         "import_jobs": (False, True, True, True),
+        "site_search": (True, False, True, True),
         "render_report": (False, True, True, False),
     }
     hint_names = (
@@ -1968,3 +1969,107 @@ def test_submit_judgments_batch_accepts_portfolio_highlights(
 
     assert data["applied"] == 1
     assert data["jobs"][0]["portfolio_highlight"] == "Case Study A"
+
+
+def test_site_search_tool_requires_a_key(monkeypatch):
+    import json as _json
+
+    from engine import secrets
+
+    monkeypatch.delenv("SWEEPY_BRAVE_KEY", raising=False)
+    monkeypatch.delenv("SWEEPY_TAVILY_KEY", raising=False)
+    monkeypatch.setattr(secrets, "load_secret", lambda: None)
+
+    payload = _json.loads(server.site_search(titles="Technical Writer"))
+
+    assert payload["configured"] is False
+    assert payload["postings"] == []
+    assert any("import_jobs" in note for note in payload["notes"])
+
+
+def test_site_search_tool_returns_postings_and_spend(monkeypatch):
+    import json as _json
+
+    from engine import secrets
+    from engine import site_search as layer
+
+    monkeypatch.setattr(secrets, "load_secret", lambda: "BSA_key_for_decrypt")
+    monkeypatch.setattr(secrets, "configured", lambda: {
+        "configured": True, "backend": "Windows DPAPI", "source": "stored", "masked": "••••rypt",
+    })
+    monkeypatch.setattr(
+        layer, "run_search",
+        lambda *a, **k: (
+            [{"title": "Technical Writer", "url": "https://boards.greenhouse.io/a/jobs/1",
+              "host": "boards.greenhouse.io", "query_title": "Technical Writer"}],
+            "site_search: 1 query pair(s), 1 posting(s)",
+        ),
+    )
+    monkeypatch.setattr(layer, "QueryMeter", lambda *a, **k: type(
+        "M", (), {"spent": 1, "cached": 0, "save": lambda self: None}
+    )())
+    monkeypatch.setattr(server, "_resolve_profile_for_read", lambda: None)
+
+    payload = _json.loads(server.site_search(titles="Technical Writer"))
+
+    assert payload["configured"] is True
+    assert payload["postings"][0]["url"].endswith("/jobs/1")
+    assert payload["queries_spent"] == 1
+
+
+def test_site_search_tool_uses_the_providers_the_profile_names(tmp_path, monkeypatch):
+    """A SearXNG profile stores a base URL, not a key, so Brave cannot answer for it."""
+    import json as _json
+
+    from engine import secrets
+    from engine import site_search as layer
+
+    profile_dir = tmp_path / "profiles"
+    profile_dir.mkdir()
+    (profile_dir / "self_hosted.yaml").write_text(
+        "name: Test\n"
+        "search:\n  titles: [Technical Writer]\n"
+        "site_search:\n  enabled: true\n  provider: searxng\n"
+        "  base_url: https://searx.example.com\n"
+        "  cadence: every_sweep\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server, "_resolve_profile_for_read", lambda: str(profile_dir / "self_hosted.yaml"))
+    monkeypatch.setattr(secrets, "load_secret", lambda: None)
+    monkeypatch.delenv("SWEEPY_SEARXNG_URL", raising=False)
+    seen = {}
+
+    def _run(*args, **kwargs):
+        seen.update(kwargs.get("settings") or {})
+        return [], "site_search: 1 query pair(s), 0 posting(s)"
+
+    monkeypatch.setattr(layer, "run_search", _run)
+    monkeypatch.setattr(layer, "QueryMeter", lambda *a, **k: type(
+        "M", (), {"spent": 0, "cached": 0, "save": lambda self: None}
+    )())
+
+    payload = _json.loads(server.site_search(titles="Technical Writer"))
+
+    assert payload["configured"] is True
+    assert payload["providers"] == ["searxng"]
+    assert seen["provider"] == "searxng"
+    assert seen["base_url"] == "https://searx.example.com"
+
+
+def test_engine_catalog_reports_site_search_masked(monkeypatch):
+    import json as _json
+
+    from engine import secrets
+
+    monkeypatch.setattr(secrets, "load_secret", lambda: "BSA_plain_key_a91f")
+    monkeypatch.setattr(secrets, "configured", lambda: {
+        "configured": True, "backend": "Windows DPAPI", "source": "stored", "masked": "••••a91f",
+    })
+
+    payload = _json.loads(server.engine_catalog())
+
+    state = payload["site_search"]
+    assert state["configured"] is True
+    assert state["masked_key"] == "••••a91f"
+    assert state["provider"] == "brave"
+    assert "boards.greenhouse.io" in state["hosts"]

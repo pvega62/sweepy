@@ -19,7 +19,22 @@ _MAX_WORKERS = 24
 # Hosts that throttle or challenge a burst keep a small slice of the pool. A cap
 # is a courtesy, not a bypass: it tells these sites we send a handful of requests
 # at a time.
-_DOMAIN_CAPS: Dict[str, int] = {"linkedin.com": 4, "indeed.com": 4, "glassdoor.com": 3}
+_DOMAIN_CAPS: Dict[str, int] = {
+    "linkedin.com": 4,
+    "indeed.com": 4,
+    "glassdoor.com": 3,
+    # Measured 2026-12-08: eight workers hit Builtin inside 350 ms and 23 of 40
+    # body fetches came back 429. Jooble, Dice, and ZipRecruiter answer the same
+    # way under a burst.
+    "builtin.com": 3,
+    "jooble.org": 3,
+    "dice.com": 3,
+    "ziprecruiter.com": 3,
+}
+
+# A host that answered 429 is left alone for the rest of the run: a refused host
+# does not recover inside one sweep, and every further request wastes a slot.
+_HOST_429: set = set()
 
 _DOMAIN_SEMAPHORES: Dict[str, threading.Semaphore] = {}
 _SEMAPHORE_LOCK = threading.Lock()
@@ -32,6 +47,22 @@ def _domain_key(url: str) -> Optional[str]:
         if key in domain:
             return key
     return None
+
+
+def _host_refused(url: str) -> bool:
+    """True when this host already answered 429 during this run."""
+    key = _domain_key(url) or urlparse(url).netloc.lower()
+    with _SEMAPHORE_LOCK:
+        return key in _HOST_429
+
+
+def _note_refusal(url: str) -> None:
+    """Remember a 429 so the rest of the run stops asking this host."""
+    key = _domain_key(url) or urlparse(url).netloc.lower()
+    if not key:
+        return
+    with _SEMAPHORE_LOCK:
+        _HOST_429.add(key)
 
 
 def _semaphore_for(key: str) -> threading.Semaphore:
@@ -71,6 +102,19 @@ _SOFT_404_DOMAINS = ("ashbyhq.com", "greenhouse.io", "lever.co")
 # pruning on these codes silently deletes valid postings. Indeed answers 401 for
 # every job ID, including ones that never existed, so that code proves nothing.
 _UNVERIFIED_STATUSES = frozenset({401, 403, 408, 425, 429, 500, 502, 503, 504})
+
+
+def _has_host(url: str) -> bool:
+    """True when ``url`` names a host, so a request can actually reach a page.
+
+    A bare path such as ``/job-detail/<uuid>`` is a scraper's relative href that
+    never got joined to its board. ``requests`` raises ``MissingSchema`` for it,
+    which is a ``RequestException``, so without this guard the caller reads it as
+    a dead posting. Measured 2026-12-08: 13 live Dice postings were deleted this
+    way, and every one of them answered HTTP 200 once joined to dice.com.
+    """
+    parsed = urlparse(str(url or "").strip())
+    return bool(parsed.netloc and parsed.scheme in ("http", "https"))
 
 
 def _content_length(response: requests.Response) -> int:
@@ -131,6 +175,11 @@ def _classify(url: str) -> Tuple[str, str]:
     the host refused to answer (rate limit, bot protection, or a transient server
     error), so the posting must be kept instead of pruned.
     """
+    if not _has_host(url):
+        # A relative href is a defect in the source row, not proof the posting is gone.
+        return "unverified", "not an absolute url"
+    if _host_refused(url):
+        return "unverified", "host rate limited"
     try:
         response = _check(url)
     except requests.Timeout:
@@ -138,6 +187,8 @@ def _classify(url: str) -> Tuple[str, str]:
     except requests.RequestException:
         return "dead", "connection error"
 
+    if response.status_code == 429:
+        _note_refusal(url)
     if response.status_code in _UNVERIFIED_STATUSES:
         return "unverified", f"HTTP {response.status_code}"
 
@@ -192,6 +243,10 @@ def filter_valid_jobs(
     plus the count of expired jobs. Preserves input order.
     """
     n = len(jobs)
+    # The refusal set is scoped to one validation pass, so a sweep never inherits
+    # a host another sweep already gave up on.
+    with _SEMAPHORE_LOCK:
+        _HOST_429.clear()
     results: List[Optional[Tuple[dict, str, str]]] = [None] * n
     done = 0
 
@@ -206,16 +261,18 @@ def filter_valid_jobs(
 
     valid_jobs = []
     expired_count = 0
+    unverified_count = 0
     for job, state, reason in results:
         if state == "valid":
             valid_jobs.append(job)
         elif state == "unverified":
             job["unverified"] = True
             valid_jobs.append(job)
-            log.info("Keeping unverified (%s): %s", reason, job.get("url"))
+            unverified_count += 1
+            log.debug("Keeping unverified (%s): %s", reason, job.get("url"))
         else:
             expired_count += 1
-            log.info("Removed dead posting (%s): %s", reason, job.get("url"))
+            log.debug("Removed dead posting (%s): %s", reason, job.get("url"))
             if removed is not None:
                 removed.append(
                     {
@@ -226,4 +283,13 @@ def filter_valid_jobs(
                     }
                 )
 
+    # One rollup replaces a line per link: the console stays readable, and the
+    # per-URL detail is still in the log file for anyone who wants it.
+    log.info(
+        "Links: %d checked, %d live, %d unverified, %d dead",
+        n,
+        len(valid_jobs) - unverified_count,
+        unverified_count,
+        expired_count,
+    )
     return valid_jobs, expired_count

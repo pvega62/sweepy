@@ -38,7 +38,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "Sweepy/3.1 (+https://github.com/pvega62/sweepy)"
+    "Sweepy/4.2 (+https://github.com/pvega62/sweepy)"
 )
 DEFAULT_CACHE_DIR = Path(
     os.environ.get("SWEEPY_RESOLVE_CACHE_DIR") or (_REPO_ROOT / ".cache" / "resolve")

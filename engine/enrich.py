@@ -6,6 +6,7 @@ import os
 import re
 from typing import Dict, List, Optional
 
+from engine.countries import currency as country_currency
 from engine.portfolio import card_portfolio_fields, get_portfolio
 from engine.session import stable_id
 
@@ -412,4 +413,29 @@ def enrich_jobs(
     cards.sort(key=lambda c: c["match_value"], reverse=True)
     for i, card in enumerate(cards):
         card["rank"] = i + 1
+    _annotate_conversion(cards, profile)
     return cards
+
+
+def _annotate_conversion(cards: List[dict], profile: dict) -> None:
+    """Add the display-only converted pay fields every renderer reads.
+
+    This is the single seam: the PDF, CSV, JSON, and MCP payloads all consume a
+    card, so converting here keeps them in agreement. It never changes
+    ``min_amount``, ``max_amount``, or ``currency``, and it never filters a card.
+    """
+    settings = (profile.get("report") or {}).get("currency_conversion") or {}
+    if not settings.get("enabled", True):
+        return
+    target = str(settings.get("target") or "").strip().upper()
+    if not target:
+        country = str(((profile.get("search") or {}).get("country")) or "").strip().upper()
+        target = str(country_currency(country) or "").strip().upper()
+    if not target:
+        return
+    try:
+        from engine.currency import annotate
+
+        annotate(cards, target=target)
+    except Exception as exc:  # noqa: BLE001 - a rate problem never breaks a report
+        log.debug("Currency annotation skipped: %s", exc)

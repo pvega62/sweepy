@@ -89,7 +89,47 @@ verification and coverage where its host provides search tools:
 - After importing and judging roles, call `render_report`. Summarize supplemental
   research and unresolved source failures separately from Sweepy's scraped results.
 
-### 1. `create_profile`
+### 1. `engine_catalog`
+Reports the evidence for choosing an engine and a board. It never chooses.
+
+- **When to call.** Before `configure_engines` or `create_profile`, so the pick rests on what a board actually covers. Also call it when a market looks thin and you need to know whether a board serves the place at all.
+- **Key parameters**:
+  - `profile_path`: saved profile whose place resolves the country and state. Omit it before a profile exists.
+  - `location`: place to judge, such as `"Sydney, Australia"`. Wins over a saved profile's location.
+  - `country`: ISO code or country name, such as `"GB"`. Wins over `search.country`.
+- **Returns.** `engines` with install state, capabilities, and preflight errors; `locale_boards` with `serves_country` and `serves_place` plus `currency`, `market`, `regions`, and `search`; `native_readers` with the seed count each reader keeps for the country; the `site_search` state; and `profile` when you pass a path.
+
+### 2. `configure_engines`
+Applies an engine and board choice to a saved profile. The adapters validate the plan before Sweepy writes the file.
+
+- **When to call.** After `engine_catalog`, when the user agrees to a board plan and a profile already exists.
+- **Key parameters**:
+  - `profile_path`: saved profile to change (required).
+  - `engines`: engine ids to enable. Replaces `sources.enabled`, so an engine you omit is off. Leave it unset to keep the current list.
+  - `boards`: per-engine picks, such as `{"ats": ["greenhouse", "locale_boards"], "jobspy": ["indeed"]}`. A list of `"engine:board"` strings works too.
+  - `locale_sites`: national board ids to turn on, such as `["reed"]`. Every id must serve the profile's country.
+  - `sources_config`: extra `sources` settings merged first, such as `{"keyed_api": {"providers": ["adzuna"]}}`.
+  - `dry_run`: `true` validates the plan and reports it without writing.
+- **Returns.** The written `sources` block, `enabled_engines`, `boards_in_use`, `locale_boards`, and `engines_not_enabled`.
+
+### 3. `profile_interview_questions`
+Returns the wizard's questions in order, so an assistant can run the same interview in chat.
+
+- **When to call.** When the user would rather answer questions than name fields, such as `--setup` in prose.
+- **Key parameters**: `profile_path` (optional) seeds every default from a saved profile.
+- **Returns.** `questions`, each with `id`, `label`, `writes_to`, `answer_type`, `hint`, `required`, `default`, and `choices`. Only `name`, `titles`, `location`, and `resume_path` are required.
+
+### 4. `create_profile_from_interview`
+Builds a profile from interview answers keyed by question id. It writes the same YAML the wizard writes, so a profile built in chat opens in the wizard and the reverse.
+
+- **When to call.** After `profile_interview_questions`, with the user's answers.
+- **Key parameters**:
+  - `answers`: question id to answer, such as `{"name": "Alice", "titles": ["UX Writer"]}`.
+  - `profile_path`: optional saved profile to update. Omitted answers keep their saved values.
+  - `output_filename`: optional custom YAML path.
+- **Returns.** The written profile path, the questions still unanswered, and the same validation errors `create_profile` reports.
+
+### 5. `create_profile`
 Builds and saves a YAML configuration profile in the `profiles/` directory.
 
 - **When to call.** Call when the user names target job roles, a preferred location, or a résumé path. Call it again to update search preferences.
@@ -115,7 +155,7 @@ Builds and saves a YAML configuration profile in the `profiles/` directory.
   - Board keys: `BOARD_CATALOG` in `engine/engines.py` lists every searchable board per engine (8 `jobspy`, 5 `ats`, 12 `hirehunt`, 4 `openroles`, 33 `jobdrop`, 1 `apify`). The wizard's platform step reads that catalog, which means a new board doesn't need extra UI code. Headless callers set boards through `sources_config` (`sources.jobspy.sites`, `sources.hirehunt.sources`, `sources.openroles.ats`, `sources.jobdrop.sites`).
   - `output_filename`: optional explicit destination YAML path. Defaults to `profiles/{name}_{title}.yaml`.
 
-### 2. `set_portfolio`
+### 6. `set_portfolio`
 Adds or updates the portfolios a saved profile submits. Call it after the user names a portfolio. An existing profile then takes the new portfolio without a rebuild.
 
 - **When to call.** Call when the user gives a portfolio URL or file after the profile exists, or when they want a separate portfolio per resume track.
@@ -127,7 +167,7 @@ Adds or updates the portfolios a saved profile submits. Call it after the user n
 - **Track names.** A `track` value must match a `resume.tracks[].name` entry, case-insensitive. A profile with no resume tracks accepts entries without a `track` only.
 - **Returns.** The profile path, the resume tracks the profile defines, and the portfolio state.
 
-### 3. `run_sweep`
+### 7. `run_sweep`
 Executes the 5-stage discovery pipeline: discovery, validation, deterministic keyword scoring, report generation, and CSV/JSON export. It populates the session with preliminary cards and returns their ids. This tool does not run LLM assessment; continue through `get_jobs`, `submit_judgments`, and `render_report` for the default user-requested search workflow.
 
 A live sweep needs minutes of board scraping, so the pipeline runs on a background thread and the tool call waits at most `wait_seconds` (default `45`, tunable through `SWEEPY_MCP_WAIT_SECONDS`). While the sweep runs, the response reads `sweep_status: "running"` and carries a `job_id`.
@@ -161,7 +201,7 @@ other engines. Do not install optional packages automatically. Mention optional
 engines that need installation or configuration when the user asks to use every
 engine.
 
-### 4. `get_sweep_status`
+### 8. `get_sweep_status`
 Reports on, or waits for, a sweep started by `run_sweep`. It also applies the finished sweep's cards to the live session, so `get_jobs`, `submit_judgments`, and `render_report` work right after it reports `completed`.
 
 - **When to call.** Whenever `run_sweep` returns `sweep_status: "running"`. Repeat until it returns `sweep_status: "completed"`, then inspect the roles with `get_jobs`.
@@ -170,7 +210,7 @@ Reports on, or waits for, a sweep started by `run_sweep`. It also applies the fi
   - `wait_seconds`: longest time to block before returning progress (default `45`, clamped to `0..600`).
 - **Response.** `sweep_status` reads `running`, `completed`, or `failed`. A running job also reports `progress` (`step`, `total`, `label`) and `elapsed_seconds`; a completed job reports the same summary fields as `run_sweep`.
 
-### 5. `get_results`
+### 9. `get_results`
 Retrieves top matching roles, playbook recommendations, and artifact paths from a completed sweep without re-running discovery.
 
 - **When to call.** Call when the user asks for matches, summaries, top roles, or playbook recommendations after a sweep.
@@ -179,7 +219,7 @@ Retrieves top matching roles, playbook recommendations, and artifact paths from 
   - `results_dir`: directory containing result JSON files. Defaults to `"results"`.
   - `limit`: number of top roles to return. Defaults to `10`.
 
-### 6. `export_report`
+### 10. `export_report`
 Rebuilds PDF, PNG, CSV, or JSON artifacts from existing sweep results without re-running discovery or scoring.
 
 - **When to call.** Call when the user requests a regenerated PDF or exported CSV. Also call when the user specifies a custom destination directory.
@@ -191,7 +231,7 @@ Rebuilds PDF, PNG, CSV, or JSON artifacts from existing sweep results without re
   - `output_dir`: optional target output folder. If omitted, writes to `results/`.
   - `job_tracking`: optional override for the profile's `export.tracking` setting on a CSV export. Leave unset to follow the profile.
 
-### 7. `get_jobs`
+### 11. `get_jobs`
 Returns the card records held in the current sweep session, ranked by match.
 
 - **When to call.** After `run_sweep`, to inspect the deterministic card records before supplying judgment.
@@ -205,7 +245,7 @@ Returns the card records held in the current sweep session, ranked by match.
 - **Portfolio fields.** Each card reports `portfolio_url`, `portfolio_path`, `portfolio_pieces`, `portfolio_fit`, and `portfolio_highlight`. `portfolio_pieces` comes from the portfolio for the card's resume track, and `portfolio_fit` carries the agent's coverage score once submitted. The payload also reports `portfolio_configured`, `portfolio_sources`, and `portfolio_guidance`.
 - **Resume documents.** The payload reports `resume_documents`, one entry per resume file with the tracks that use it and the parsed text, plus `resume_default_path`, `resume_configured`, and `resume_guidance`. Judge the parsed text, never the profile's `must_have_skills` or `synonyms`, which only feed the deterministic keyword pass. Read the document the way a recruiter reads it: transferable skills, scope and seniority per bullet, domain, tools, and the outcomes each line proves. Then score it the way the posting's applicant tracking system parses it. A term the parser can read in a standard Experience or Skills section counts as evidence; the same term inside a table, header, footer, image, or two-column sidebar may never reach a person, so weigh it lower. Name the ATS family when the apply URL reveals it, and record in `concerns` what that parser would lose.
 
-### 8. `submit_judgments`
+### 12. `submit_judgments`
 Overrides a job's deterministic card fields with LLM-supplied judgment.
 
 - **When to call.** After reviewing `get_jobs`, to supply your own `match_pct`, `resume_track`,
@@ -228,7 +268,7 @@ Overrides a job's deterministic card fields with LLM-supplied judgment.
     prints the real requirement text. Pass `summary` and `requirements` too when the
     derived rows should match what you read.
 
-### 9. `import_jobs`
+### 13. `import_jobs`
 Appends agent-found jobs (canonical card schema) into the current session.
 
 - **When to call.** When your web search found roles the deterministic scrapers missed.
@@ -236,7 +276,7 @@ Appends agent-found jobs (canonical card schema) into the current session.
   - `jobs_json`: a JSON string encoding a list of card records.
   - `validate`: optional. Set it to `true` to run URL validation before importing (default `false`, because the agent already vetted the links).
 
-### 10. `render_report`
+### 14. `render_report`
 Renders the cards PDF from the current session, writing through the sandbox.
 
 - **When to call.** After `submit_judgments` and/or `import_jobs`, to produce the final report.
@@ -249,7 +289,7 @@ Renders the cards PDF from the current session, writing through the sandbox.
 
 Returns `pdf_report`, `pages`, `card_count`, and `playbook_saved`.
 
-### 11. `convert_document`
+### 15. `convert_document`
 Converts any supported document to PDF.
 
 - **When to call.** When the user hands you a résumé, notes file, or other document that isn't a PDF and wants a PDF copy. `create_profile` needs a PDF input.
@@ -258,7 +298,7 @@ Converts any supported document to PDF.
   - `pdf_path`: optional output PDF path. Blank saves the PDF next to the source file.
 - **Behavior.** DOCX files rebuild through `python-docx` + `reportlab`, with a `docx2pdf` fallback when Microsoft Word is available. Legacy `.doc` files need Word. Text and Markdown render with headings and bullets, and `.pdf` sources pass through untouched. The output must stay inside the workspace sandbox unless you set `SWEEPY_ALLOW_EXTERNAL_WRITES`.
 
-### 12. `convert_docx`
+### 16. `convert_docx`
 Converts a `.docx` file to PDF and nothing else.
 
 - **When to call.** When you know the file is a DOCX and want the Word-aware path. Prefer `convert_document` for any other extension.
@@ -267,7 +307,7 @@ Converts a `.docx` file to PDF and nothing else.
   - `pdf_path`: optional output PDF path. Blank saves the PDF next to the DOCX.
 - **Behavior.** Uses `python-docx` + `reportlab` first, then falls back to `docx2pdf` when Microsoft Word is available. The output must stay inside the workspace sandbox unless you set `SWEEPY_ALLOW_EXTERNAL_WRITES`.
 
-### 13. `clear_history`
+### 17. `clear_history`
 Forgets the postings Sweepy already reported so the next sweep can report them again.
 
 - **When to call.** When the user asks to see roles from earlier sweeps again, or wants to start a fresh search cycle.
@@ -275,6 +315,17 @@ Forgets the postings Sweepy already reported so the next sweep can report them a
   - `profile_path`: optional path to the profile YAML.
   - `profile_stem`: optional profile identifier, such as `pedro_writer`. With neither argument, the tool clears the profile used by the last sweep.
 - **Response.** Returns the cleared `scope`, the number of postings removed, and how many remain.
+
+### 18. `site_search`
+Runs the profile's board-scoped `site:` search and returns postings it did not import.
+
+- **When to call.** When a sweep came back thin and the user wants roles from board hosts no ATS directory lists. It is read-only: nothing enters the session until you pass what you verified to `import_jobs`.
+- **Key parameters**:
+  - `titles`: comma-separated titles. Empty uses the profile's own titles.
+  - `location`: optional place to include in the query.
+  - `hosts`: any of `greenhouse`, `lever`, `ashby`, `recruitee`, `personio`, `workday`, `rippling`. Empty queries all of them.
+  - `limit`: maximum postings to return.
+- **Behavior.** Needs a search key in the operating system's secret store, set up through `Sweepy's Toolbox → Set up API search`. Without one the tool answers `configured: false` and names the fallback rather than failing. Check `engine_catalog`'s `site_search` block first, and report `queries_spent` so the user knows what the call cost.
 
 ---
 

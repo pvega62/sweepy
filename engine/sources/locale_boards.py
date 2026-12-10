@@ -251,6 +251,8 @@ LOCALE_SITES = {
         "search": _mcf_search,
         "detail": None,
         "homepage": "https://www.mycareersfuture.gov.sg",
+        "currency": "SGD",
+        "market": "Singapore",
         # One answer is 135 to 253 KB of JSON and lands in 8.0 to 13.2 seconds
         # from this network, so the shared 20-second default sat one slow minute
         # away from a read timeout. On 2026-12-01 all six Singapore queries
@@ -265,6 +267,8 @@ LOCALE_SITES = {
         "search": _ba_search,
         "detail": _ba_detail,
         "homepage": "https://www.arbeitsagentur.de/jobsuche",
+        "currency": "EUR",
+        "market": "Germany",
     },
     **AFRICA_SITES,
     **WORLD_SITES,

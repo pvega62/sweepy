@@ -60,4 +60,8 @@ release_notes.md
 translation-state.json
 translation-baseline.json
 .scratch_out/
-.translation-repair/
+*.translation-repair/
+
+
+# Lara localizer cache
+readme/.lara_cache.json

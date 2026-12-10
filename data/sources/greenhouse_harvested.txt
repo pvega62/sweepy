@@ -28,3 +28,6 @@ flexport
 coreweave
 covar
 paulweiss
+gusto
+newsbreak
+verkada

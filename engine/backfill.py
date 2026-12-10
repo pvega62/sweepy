@@ -16,14 +16,30 @@ Guardrails:
 from __future__ import annotations
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import requests
 
 from engine.validator import domain_guard
 
 log = logging.getLogger("sweepy.engine.backfill")
+
+# Aggregator pages carry the employer's own posting link in plain HTML: a Dice
+# page for Astronomer held ``https://jobs.ashbyhq.com/astronomer/...`` verbatim.
+# Backfill already downloads that page, so reading the link costs no extra
+# request and hands the harvest a tenant it would otherwise never learn.
+_ATS_LINK = re.compile(
+    r"https?://[^\"'\\\s<>()]*?"
+    r"(?:boards?\.(?:eu\.)?greenhouse\.io|greenhouse\.io|jobs\.(?:eu\.)?lever\.co"
+    r"|jobs\.ashbyhq\.com|myworkdayjobs\.com|apply\.workable\.com"
+    r"|jobs\.smartrecruiters\.com|ats\.rippling\.com"
+    r"|\.recruitee\.com|\.jobs\.personio\.(?:de|com))"
+    r"[^\"'\\\s<>()]*",
+    re.IGNORECASE,
+)
+_MAX_ANCHORS_PER_PAGE = 10
 
 _HEADERS = {
     "User-Agent": (
@@ -42,6 +58,25 @@ def _body_text(html: str) -> str:
     from engine.enrich import _strip_html, _strip_md
 
     return _strip_md(_strip_html(html)).strip()
+
+
+def find_ats_anchors(html: str) -> List[str]:
+    """Return the employer ATS links a page points at, deduped and in page order.
+
+    A page that links to its own ATS posting is the strongest tenant signal an
+    aggregator offers, so this is worth extracting even though most pages carry
+    none: measured 2026-12-08, 2 of 13 Dice pages named one.
+    """
+    if not html:
+        return []
+    seen = []
+    for match in _ATS_LINK.finditer(html):
+        link = match.group(0).rstrip(".,;:)]}")
+        if link and link not in seen:
+            seen.append(link)
+        if len(seen) >= _MAX_ANCHORS_PER_PAGE:
+            break
+    return seen
 
 
 def _default_fetch(url: str, timeout: float) -> Optional[str]:
@@ -66,12 +101,18 @@ def backfill_descriptions(
     timeout: float = 8.0,
     fetch: Optional[Callable[[str, float], Optional[str]]] = None,
     progress: Optional[Callable[[int, int, str], None]] = None,
+    anchors: Optional[Dict[str, List[str]]] = None,
 ) -> int:
     """Fill empty bodies for the top ``limit`` postings and return the count.
 
     ``jobs`` must already carry ``match_score``; the highest scores are tried
     first. The job dictionaries update in place, so the caller can re-score the
     same list.
+
+    Pass ``anchors`` to also collect the employer ATS links each page points at,
+    keyed by the posting URL. The HTML is already downloaded, so this costs
+    nothing extra and gives :mod:`engine.harvest` tenants it cannot get from the
+    aggregator URL alone.
     """
     if limit <= 0:
         return 0
@@ -85,7 +126,10 @@ def backfill_descriptions(
         job
         for job in ranked
         if job.get("url")
-        and len(str(job.get("description") or "").strip()) < min_chars
+        and (
+            job.get("needs_description")
+            or len(str(job.get("description") or "").strip()) < min_chars
+        )
     ][:limit]
     if not targets:
         return 0
@@ -103,12 +147,18 @@ def backfill_descriptions(
             html = getter(url, timeout)
         if not html:
             return False
+        if anchors is not None:
+            found = find_ats_anchors(html)
+            if found:
+                anchors[url] = found
         text = _body_text(html)
         if len(text) < min_body_chars:
             return False
         job["description"] = text[:MAX_BODY_CHARS]
         job["description_backfilled"] = True
+        job["needs_description"] = False
         return True
+
 
     filled = 0
     with ThreadPoolExecutor(max_workers=max(1, int(workers))) as pool:

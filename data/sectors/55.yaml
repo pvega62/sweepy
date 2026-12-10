@@ -48,6 +48,8 @@ aliases:
     - watch officer
     - command center operator
 
+# No en-CA block: Canadian forces postings use the same English canonicals this
+# file already lists, so a translation would add noise rather than a title.
 exclude_titles:
   - software engineer
   - registered nurse

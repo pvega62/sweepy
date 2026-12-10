@@ -27,6 +27,71 @@ class _Dummy(ScraperAdapter):
         return pd.DataFrame([{"title": query["keywords"]}])
 
 
+def test_openroles_probes_a_dead_board_once_across_titles():
+    # A sweep sends many titles through the same boards; a board that answered
+    # "not found" must not be asked again in the same run. Measured cost in the
+    # reference sweep: 144 requests and about seven minutes.
+    adapter = OpenRolesAdapter()
+    config = {"companies": ["stripe"], "ats": ["greenhouse", "lever"]}
+    calls = []
+    fake = types.ModuleType("openroles")
+
+    def fetch(board, **kwargs):
+        calls.append(board)
+        raise RuntimeError("lever:stripe: not a posting list (HTTP 404)")
+
+    fake.fetch = fetch
+    sys.modules["openroles"] = fake
+    try:
+        adapter.scrape({"keywords": "writer"}, config)
+        adapter.scrape({"keywords": "editor"}, config)
+    finally:
+        sys.modules.pop("openroles", None)
+
+    assert calls == ["greenhouse:stripe", "lever:stripe"]
+
+
+def test_openroles_skips_a_malformed_workday_target():
+    assert OpenRolesAdapter()._plan(["stripe"], ["greenhouse", "workday"]) == [
+        "greenhouse:stripe"
+    ]
+
+
+def test_openroles_success_narrows_later_titles_to_the_working_ats():
+    adapter = OpenRolesAdapter()
+    adapter._note_success("ashby:acme")
+    assert adapter._plan(["acme"], ["greenhouse", "lever", "ashby"]) == ["ashby:acme"]
+
+
+def test_jobspy_drops_a_board_after_two_refusals():
+    adapter = JobSpyAdapter()
+    records = [("LinkedIn", "linkedin: 429 Too Many Requests")]
+
+    adapter._track_refusals(["linkedin"], records)
+    assert "linkedin" not in adapter._dropped
+
+    adapter._track_refusals(["linkedin"], records)
+    assert "linkedin" in adapter._dropped
+    issues = adapter.drain_issues()
+    assert any("rate limited (429)" in issue["reason"] for issue in issues)
+
+
+def test_jobspy_records_one_skip_not_one_per_title():
+    adapter = JobSpyAdapter()
+    for _ in range(5):
+        adapter._track_refusals(["linkedin"], [("LinkedIn", "429")])
+
+    issues = [i for i in adapter.drain_issues() if i["target"] == "linkedin"]
+    assert len(issues) == 1
+
+
+def test_jobspy_a_success_resets_the_streak():
+    adapter = JobSpyAdapter()
+    adapter._track_refusals(["indeed"], [("Indeed", "429")])
+    adapter._track_refusals(["indeed"], [])
+    assert adapter._refusals.get("indeed") is None
+
+
 def test_registry_exposes_every_engine():
     assert list(ADAPTERS) == [
         "jobspy",

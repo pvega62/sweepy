@@ -4,9 +4,16 @@ Google Jobs returns a search query as the posting URL, and jobdrop stores it
 verbatim, so the card cannot be opened or read. This module turns such a link into
 the employer's own posting by asking the employer's ATS board for a title match.
 
+Aggregators that only republish someone else's posting get the same treatment.
+A Dice or Jooble row is a copy of a job the employer already lists on Greenhouse,
+Ashby, Lever, or Workable, so the copy carries the aggregator's throttling and a
+truncated body while the original carries the full text and the employer's own
+apply link. Measured 2026-12-08: a Dice row for Astronomer's "Documentation
+Engineer" resolved to ``jobs.ashbyhq.com/astronomer``, which is unthrottled JSON.
+
 Only boards Sweepy can already read are probed (Greenhouse, Ashby, Lever, Workable),
 so resolution costs a handful of requests and returns an exact posting URL or nothing.
-An unresolved row keeps its search link, and the card records that fact rather than
+An unresolved row keeps its original link, and the card records that fact rather than
 pretending the link is a posting.
 """
 
@@ -31,7 +38,18 @@ SEARCH_HOSTS = (
     "ask.com",
 )
 
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Sweepy/2.4 (+https://github.com/pvega62/sweepy)"
+# Hosts that only republish an employer's own posting. A row here is a copy, so
+# the employer's ATS board is worth one probe per company. Built In stays out on
+# purpose: it lists original editorial postings too, and probing every one of its
+# rows would spend the run's company budget on boards that never had a copy.
+AGGREGATOR_HOSTS = (
+    "dice.com",
+    "jooble.org",
+    "adzuna.com",
+    "careerbuilder.com",
+)
+
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Sweepy/4.2 (+https://github.com/pvega62/sweepy)"
 TIMEOUT_SECONDS = 8.0
 MAX_COMPANIES_PER_RUN = 40
 
@@ -53,6 +71,26 @@ def is_search_url(url: str) -> bool:
     path = (parsed.path or "").lower()
     query = (parsed.query or "").lower()
     return path.startswith("/search") or "q=" in query or "udm=" in query
+
+
+def is_aggregator_repost(url: str) -> bool:
+    """True when the link is a republish of a posting the employer already lists.
+
+    A repost resolves against the employer's own ATS board, which carries the full
+    body and the direct apply link. An unreadable host answers ``False`` so a
+    malformed row never costs a probe.
+    """
+    try:
+        parsed = urlparse(str(url or ""))
+    except ValueError:
+        return False
+    host = (parsed.netloc or "").lower()
+    if not host:
+        return False
+    return any(
+        host == aggregator or host.endswith("." + aggregator)
+        for aggregator in AGGREGATOR_HOSTS
+    )
 
 
 def _normalize(text: str) -> str:

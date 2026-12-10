@@ -9,6 +9,13 @@ import requests
 from engine import validator
 
 
+@pytest.fixture(autouse=True)
+def _clear_host_refusals():
+    validator._HOST_429.clear()
+    yield
+    validator._HOST_429.clear()
+
+
 class FakeResponse:
     def __init__(self, status_code=200, text="", headers=None):
         self.status_code = status_code
@@ -49,6 +56,26 @@ def test_connection_error_prunes_job():
     assert valid == []
 
 
+def test_relative_url_is_kept_instead_of_pruned():
+    # A scraper's bare href is a defect in the row, not a dead posting. Measured
+    # 2026-12-08: 13 live Dice postings carried /job-detail/<uuid> and every one
+    # answered HTTP 200 once joined to dice.com.
+    jobs = [{"url": "/job-detail/682ebbfd-0a82-4228-9624-dd8c90f553bf", "title": "T"}]
+    with patch("requests.head") as head:
+        valid, expired = validator.filter_valid_jobs(jobs)
+
+    assert expired == 0
+    assert len(valid) == 1
+    assert valid[0].get("unverified") is True
+    assert head.called is False
+
+
+def test_classify_names_the_relative_url_reason():
+    state, reason = validator._classify("/job-detail/abc")
+    assert state == "unverified"
+    assert reason == "not an absolute url"
+
+
 def test_parallel_preserves_order_and_completes_quickly():
     jobs = [{"url": f"https://example.com/job/{i}", "title": str(i)} for i in range(200)]
     with patch("requests.head", return_value=FakeResponse(200, "", {"content-length": "10"})):
@@ -62,12 +89,28 @@ def test_rate_limited_head_is_kept_unverified(caplog):
     with patch("requests.head", return_value=FakeResponse(429, "", {})):
         assert validator.check_url(job["url"]) == "unverified"
         assert validator.is_valid_url(job["url"]) is True
-        with caplog.at_level(logging.INFO, logger="sweepy.engine.validator"):
+        with caplog.at_level(logging.DEBUG, logger="sweepy.engine.validator"):
             valid, expired = validator.filter_valid_jobs([job])
     assert expired == 0
     assert valid[0]["unverified"] is True
+    # The per-URL line is DEBUG detail now, and one rollup carries the console.
     assert "HTTP 429" in caplog.text
     assert job["url"] in caplog.text
+    assert "1 unverified" in caplog.text
+
+
+def test_the_console_gets_a_rollup_not_a_line_per_link(caplog):
+    jobs = [{"url": f"https://example.com/job/{i}", "title": str(i)} for i in range(3)]
+    with patch("requests.head", return_value=FakeResponse(200, "", {"content-length": "10"})):
+        with caplog.at_level(logging.INFO, logger="sweepy.engine.validator"):
+            validator.filter_valid_jobs(jobs)
+
+    info_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.INFO and record.name == "sweepy.engine.validator"
+    ]
+    assert info_lines == ["Links: 3 checked, 3 live, 0 unverified, 0 dead"]
 
 
 def test_forbidden_is_kept_unverified():
@@ -175,3 +218,5 @@ def test_uncapped_hosts_use_the_whole_pool(monkeypatch):
     peak = _peak_concurrency(monkeypatch, lambda i: f"https://boards.example.com/{i}")
 
     assert peak > validator._DOMAIN_CAPS["linkedin.com"]
+
+

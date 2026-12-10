@@ -234,6 +234,126 @@ def test_to_common_maps_aliases_and_keeps_extras():
     assert common.iloc[0]["raw"]["title"] == "Writer"
 
 
+def test_discovered_tenants_are_read_when_seed_lists_are_off(tmp_path, monkeypatch):
+    # A discovered line is the user's own sweep output, so a seedless profile
+    # must still read it; the seed-list gate only governs the bundled files.
+    import engine.sources as sources
+
+    (tmp_path / "greenhouse_discovered.txt").write_text("gitlab\n", encoding="utf-8")
+    monkeypatch.setattr(sources, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(sources, "HARVESTED_DIR", str(tmp_path))
+
+    assert sources.load_discovered("greenhouse") == ["gitlab"]
+    assert sources.merge_discovered(["stripe"], "greenhouse") == ["stripe", "gitlab"]
+
+
+def test_merge_discovered_dedupes_case_insensitively(tmp_path, monkeypatch):
+    import engine.sources as sources
+
+    (tmp_path / "ashby_discovered.txt").write_text("Modal\ncamunda\n", encoding="utf-8")
+    monkeypatch.setattr(sources, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(sources, "HARVESTED_DIR", str(tmp_path))
+
+    assert sources.merge_discovered(["modal"], "ashby") == ["modal", "camunda"]
+
+
+def test_configured_or_seeded_adds_discovered_boards(tmp_path, monkeypatch):
+    import engine.discovery as discovery
+    import engine.sources as sources
+
+    (tmp_path / "greenhouse_discovered.txt").write_text("gitlab\n", encoding="utf-8")
+    monkeypatch.setattr(sources, "HARVESTED_DIR", str(tmp_path))
+    monkeypatch.setattr(discovery, "merge_discovered", sources.merge_discovered)
+
+    boards = discovery._configured_or_seeded(
+        ["stripe"], lambda **_: [], "greenhouse", "", seed_lists_enabled=False
+    )
+
+    assert boards == ["stripe", "gitlab"]
+
+
+def test_configured_or_seeded_drops_a_board_recorded_dead(tmp_path, monkeypatch):
+    import engine.discovery as discovery
+    import engine.sources as sources
+    from engine import board_health
+
+    (tmp_path / "greenhouse_discovered.txt").write_text("gitlab\n", encoding="utf-8")
+    monkeypatch.setattr(sources, "HARVESTED_DIR", str(tmp_path))
+    monkeypatch.setattr(discovery, "merge_discovered", sources.merge_discovered)
+    monkeypatch.setattr(board_health, "DEFAULT_DATA_DIR", tmp_path)
+    board_health.mark_dead("greenhouse", "gitlab", "404 not found", tmp_path)
+
+    boards = discovery._configured_or_seeded(
+        ["stripe"], lambda **_: [], "greenhouse", "", seed_lists_enabled=False
+    )
+
+    assert boards == ["stripe"]
+
+
+def test_recheck_boards_restores_a_recorded_dead_board(tmp_path, monkeypatch):
+    import engine.discovery as discovery
+    import engine.sources as sources
+    from engine import board_health
+
+    (tmp_path / "greenhouse_discovered.txt").write_text("gitlab\n", encoding="utf-8")
+    monkeypatch.setattr(sources, "HARVESTED_DIR", str(tmp_path))
+    monkeypatch.setattr(discovery, "merge_discovered", sources.merge_discovered)
+    board_health.mark_dead("greenhouse", "gitlab", "404 not found", tmp_path)
+
+    boards = discovery._configured_or_seeded(
+        ["stripe"], lambda **_: [], "greenhouse", "", seed_lists_enabled=False,
+        recheck_boards=True,
+    )
+
+    assert boards == ["stripe", "gitlab"]
+
+
+def test_to_common_maps_job_url_direct_to_apply_url():
+    # jobdrop parses the employer link off an aggregator page into job_url_direct;
+    # Sweepy used to drop it, so the employer's own posting never reached the harvest.
+    frame = pd.DataFrame(
+        [{"title": "Writer", "job_url": "https://www.dice.com/job-detail/1",
+          "job_url_direct": "https://jobs.ashbyhq.com/astronomer/abc"}]
+    )
+    common = to_common(frame, "jobdrop")
+
+    assert common.iloc[0]["url"] == "https://www.dice.com/job-detail/1"
+    assert common.iloc[0]["apply_url"] == "https://jobs.ashbyhq.com/astronomer/abc"
+
+
+def test_to_common_prefers_an_existing_apply_url_over_job_url_direct():
+    frame = pd.DataFrame(
+        [{"title": "Writer", "job_url": "https://www.dice.com/job-detail/1",
+          "apply_url": "https://employer.example/apply",
+          "job_url_direct": "https://jobs.ashbyhq.com/astronomer/abc"}]
+    )
+    common = to_common(frame, "jobdrop")
+
+    assert common.iloc[0]["apply_url"] == "https://employer.example/apply"
+
+
+def test_to_common_leaves_apply_url_empty_without_a_direct_link():
+    frame = pd.DataFrame([{"title": "Writer", "job_url": "https://x"}])
+    common = to_common(frame, "jobspy")
+
+    assert common.iloc[0]["apply_url"] == ""
+
+
+def test_to_common_joins_a_relative_dice_url_to_its_board():
+    # jobdrop's Dice reader returns the search card's href, which is a bare path.
+    frame = pd.DataFrame(
+        [{"title": "Writer", "job_url": "/job-detail/abc-123", "company": "Acme", "site": "dice"}]
+    )
+    common = to_common(frame, "jobdrop")
+    assert common.iloc[0]["url"] == "https://www.dice.com/job-detail/abc-123"
+
+
+def test_to_common_leaves_a_relative_url_with_no_known_board_alone():
+    frame = pd.DataFrame([{"title": "Writer", "job_url": "/job-detail/abc", "site": "mystery"}])
+    common = to_common(frame, "jobdrop")
+    assert common.iloc[0]["url"] == "/job-detail/abc"
+
+
 def test_normalize_all_merges_and_dedupes():
     a = pd.DataFrame(
         [{"title": "Writer", "company": "Acme", "url": "https://x", "location": "NYC"}]

@@ -252,6 +252,27 @@ def states_for_location(location: str) -> List[str]:
     return []
 
 
+class RateLimited(RuntimeError):
+    """A board refused with 429 and one short retry was not enough.
+
+    Raising a distinct error lets the board reader stop paging instead of paying
+    three sleeps per request against a host that has already said no. Measured
+    2026-12-08: three refused list calls and four refused detail calls cost about
+    eighty seconds of silent sleeping.
+    """
+
+
+def _retry_after_seconds(exc: Exception, default: float) -> float:
+    """Read Retry-After from a response, bounded so a sweep cannot hang."""
+    response = getattr(exc, "response", None)
+    raw = getattr(response, "headers", {}) or {}
+    try:
+        value = float(str(raw.get("Retry-After") or "").strip())
+    except (TypeError, ValueError):
+        return default
+    return max(0.0, min(value, 30.0))
+
+
 def _request_json(method: str, url: str, timeout: float, body: Optional[dict] = None) -> dict:
     """One JSON call, retried only when the answer is worth retrying.
 
@@ -260,9 +281,14 @@ def _request_json(method: str, url: str, timeout: float, body: Optional[dict] = 
     A 404 is a different thing — the tenant, host, or site does not exist — and
     three attempts with backoff turned every dead board into six wasted seconds.
     That cost is why a seed probe took minutes per employer.
+
+    A 429 gets one short retry that honours ``Retry-After``, then raises
+    :class:`RateLimited` so the caller stops paging this board.
     """
     last: Optional[Exception] = None
-    for attempt in range(3):
+    rate_limited = False
+    attempts = 3
+    for attempt in range(attempts):
         try:
             if method == "POST":
                 resp = requests.post(url, json=body or {}, headers=_HEADERS, timeout=timeout)
@@ -277,6 +303,14 @@ def _request_json(method: str, url: str, timeout: float, body: Optional[dict] = 
             status = getattr(getattr(exc, "response", None), "status_code", 0) or 0
             if 400 <= status < 500 and status != 429:
                 raise
+            if status == 429:
+                last = exc
+                if rate_limited:
+                    # Second refusal: stop asking, and let the caller record one skip.
+                    raise RateLimited(url) from exc
+                rate_limited = True
+                time.sleep(_retry_after_seconds(exc, 5.0))
+                continue
             last = exc
         except Exception as exc:  # noqa: BLE001 - retried below, raised after
             last = exc
@@ -395,20 +429,27 @@ def fetch_workday_board(
     except (TypeError, ValueError):
         total = 0
 
-    if search and wanted and total > PAGE_SIZE * budget:
-        # Big board: one request per title beats paging through the newest rows.
-        for title in wanted[: max(1, int(max_searches or 1))]:
-            payload = _request_json(
-                "POST", url, timeout, _list_body(0, applied, search_text=title)
-            )
-            _take(payload.get("jobPostings"))
-    elif first_rows:
-        for page in range(1, budget):
-            payload = _request_json("POST", url, timeout, _list_body(page * PAGE_SIZE, applied))
-            rows = payload.get("jobPostings") or []
-            if not rows:
-                break
-            _take(rows)
+    # A refused board is not paged: pay the first request, report it once, and
+    # let the sweep move on.
+    try:
+        if search and wanted and total > PAGE_SIZE * budget:
+            # Big board: one request per title beats paging through the newest rows.
+            for title in wanted[: max(1, int(max_searches or 1))]:
+                payload = _request_json(
+                    "POST", url, timeout, _list_body(0, applied, search_text=title)
+                )
+                _take(payload.get("jobPostings"))
+        elif first_rows:
+            for page in range(1, budget):
+                payload = _request_json(
+                    "POST", url, timeout, _list_body(page * PAGE_SIZE, applied)
+                )
+                rows = payload.get("jobPostings") or []
+                if not rows:
+                    break
+                _take(rows)
+    except RateLimited as exc:
+        log.debug("Workday board %s rate limited; stopping this board: %s", board, exc)
 
     jobs: List[dict] = []
     for raw in postings:

@@ -7,27 +7,27 @@
 ████  █   █  ████  ████  █       █  
 </pre>
 </div>
-<h1 align="center">Sweepy: マルチエンジンによる求人情報検索および評価システム</h1>
+<h1 align="center">Sweepy：マルチエンジン求人検索とスコアリング</h1>
 
 <p align="center">
-  <strong>よりスマートで、より優れ、より迅速、より強力な検索機能を提供します。</strong><br>
-主要な求人プラットフォームでの並行スクレイピング処理、自動化された履歴書評価機能、およびランキング付きのレポート作成機能。
+  <strong>より賢く、より良く、より速く、より強く検索しましょう。</strong><br>
+  主要プラットフォームを横断した並列ジョブスクレイピング、履歴書の自動スコアリング、ランク付けされたレポート。
 </p>
 
 <p align="center">
   <a href="https://github.com/pvega62/sweepy/actions"><img src="https://github.com/pvega62/sweepy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white" alt="Python 3.10 以降"></a>
-  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MITライセンス"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT ライセンス"></a>
   <a href="https://m8ven.ai/mcp/pvega62-sweepy-07ewva?s=readme"><img src="https://m8ven.ai/badge/mcp/pvega62-sweepy-07ewva?v=a2ea0bac35a4ed6e7512771f55ab2271" alt="M8ven Score"></a>
 </p>
 
 <p align="center">
-  <a href="#quick-start"><strong>クイックスタート機能あり。</strong></a> ·
-  <a href="#features">様々な機能が搭載されています。</a> ·
-  <a href="#job-engines">多数の求人情報検索エンジンを利用可能。</a> ·
-  <a href="#portfolio-support">ポートフォリオの管理・表示機能も備わっています。</a> ·
-  <a href="#documentation">技術ドキュメントが用意されています。</a> ·
-  <a href="https://github.com/pvega62/sweepy/issues/new">問題が発生した場合は報告してください。</a>
+  <a href="#quick-start"><strong>クイックスタート</strong></a> ·
+  <a href="#features">機能</a> ·
+  <a href="#job-engines">求人エンジン</a> ·
+  <a href="#portfolio-support">ポートフォリオ対応</a> ·
+  <a href="#documentation">ドキュメント</a> ·
+  <a href="https://github.com/pvega62/sweepy/issues/new">問題を報告する</a>
 </p>
 
 <p align="center">
@@ -46,13 +46,16 @@ Sweepyは無料のツールで、求人ボードを検索し、各求人情報�
 - **お住まいの地域に限定してください。** 都市名、州名、場所の一覧、またはZIPコードと半径を指定してください。Sweepyはその範囲外にある求人情報を除外し、除外した件数を報告します。各場所の設定はそのままにしておき、検索範囲は全国に設定されます。
 - **米国以外でも利用可能です。** GeoNamesの地名辞典に記載されているすべての国（`London, UK`、`Santo Domingo, Dominican Republic`、`Kowloon, Hong Kong`、`Timbuktu, Mali`）で利用できます。半径の単位はキロメートルであり、ZIPコードは無効となります。各検索は該当国のIndeedサイトに送信されます。Indeedがサービスを提供している国については[米国以外](#outside-the-united-states)をご覧ください。海外でのプロフィール設定に関する注意事項については[Locale caveats](https://pvega62.github.io/software/ja/docs/sweepy/locale-caveats)を参照してください。
 - **フィールドのタイトルリストを埋めます。** `search.sectors` は23のSOC主要グループのいずれかを示し、Sweepyはそのフィールドのタイトルを検索して関連する役割名を認識します。Sector 53は7つのクエリを送信し、37の役割を認識します。全カタログでは190のクエリが送信され、1,005の役割が認識されます。
-- ボードが故障しても処理は継続されます。各エンジンにはタイムアウト機能およびサーキットブレーカーが設定されており、1つのエンドポイントの障害が処理の遅延や同じリクエストの繰り返しを引き起こすことはありません。
+- **ボードが失敗しても処理を続けます。** 各エンジンにはタイムアウトとサーキットブレーカーが設定されます。1つのエンドポイントが失敗しても、実行が止まったり、同じリクエストが5回繰り返されたりすることはありません。
+- **名前を指定しなくてもボードを見つけます。** `sweepy --discover-boards` は、手作業での編集を必要としない情報源からATSリストを拡張します。対象は、Hacker Newsの採用スレッド、Ashby自身の顧客ページ、前回のスイープで見つかったすべての雇用主、そしてurlscan.ioのテナントスキャンです。テナントディレクトリを公開しているATSは存在しないため、これがそれに最も近いものです。404または410を返したボードは7日間記録されてスキップされ、403、429、タイムアウトではボードが退役することはありません。
+- **所有する検索APIを通じてボード上の求人を検索します。** `Sweepy's Toolbox → Set up API search`はBrave、Tavily、またはSearXNGのキーをオペレーティングシステムのシークレットストアに保存します。プロフィールにもファイルにも保存しません。Sweepyはそれらのエンジンにボードホスト上の求人を問い合わせ、選択したケイデンスでクエリのペースを調整し、回答を24時間キャッシュします。キーがない場合、このレイヤーは何も行わず、コストもかかりません。
+- **あなたが考える通貨で支払われます。** カナダの一括検索では、Job Bank からは CAD、LinkedIn からは USD を読み取り、カードにはその両方が表示され、換算後の金額には為替レートの日付が明記されます。換算によって求人情報自体の金額が変わることはなく、求人情報が削除されることもありません。別の通貨での金額は常に保持されます。
 - **ご要望に応じてエンジンを追加します。** ターミナルから離れることなく、HireHunt、openroles、またはjobdropをインストールしてください。提供されているすべてのエンジンは無料です。
 - **各求人情報をあなたの履歴書と照合して評価します。** PDFやWord形式の履歴書の内容を読み取り、その内容が求人情報とどれだけ一致するかを測定します。
 - **期限切れのリンクを除外する。** 各URLをチェックし、もはや存在しない求人情報を削除する。
 - **複数の求人情報が存在するかをチェックします。** 求人情報のタイトル、会社名、所在地を正規化した形で比較します。求人ボードが異なるURLを使用していても同様です。`--no-dedupe`を渡すことで、一度の処理ですべての求人情報を保持します。
 - **既に見た求人情報はスキップします。** 毎日のスキャンでは、昨日のリストではなく新しい求人情報が報告されます。Sweepyは過去4日間に報告された求人情報を非表示にします。`--include-seen`を指定すると、その情報を再表示させることができます。
-- **適切な履歴書へのルーティング機能。** 各求人情報をその職務に対応する履歴書管理システムに送信し、カードに色付きのバッジで表示します。
+- **適切な履歴書にルーティングします。** 各求人をその役割向けに作成した履歴書トラックに送り、カードにカラーバッジでラベルを付けます。
 - **あなたのポートフォリオは、あらゆる意思決定の基盤となります。** Sweepyをオンラインポートフォリオ、またはローカルのPDF、Word、Markdown、テキストファイル、またはHTMLファイルに向けて使用してください。各カードには、そのポートフォリオの内容が一覧表示されます。複数の職種に応募する場合は、履歴書ごとに別々のポートフォリオを用意してください。
 - **使えるレポートを作成します。** クリック可能なリンクが付いたカード形式のPDFを1ページ分生成し、追跡用にCSVファイルおよびJSONファイルも提供します。
 - **CSVを応募管理ツールに変換する。** CSVファイルの末尾には`date_applied`、`status`、`interview_stage`、`offer_amount`、`offer_date`、`follow_up_date`、`contact`、`notes`といったプレースホルダーが含まれています。これらをExcel、Google Sheets、またはNotionを使って入力してください。Sweepyは同じプロフィールのデータを後続の処理に自動的にコピーします。PDFファイルには、各応募情報に応募リンクが付いたランキング付きの一覧表が表示されます。スプレッドシートでは、PDFのカード数を超える応募情報も管理でき、各応募に対して行った処理内容も記録されます。列を非表示にするには`export.tracking: false`を使用してください。
@@ -68,11 +71,37 @@ pip install -e .
 sweepy
 ```
 
-`pip install -e .`はすべてのコア依存関係をインストールし、`sweepy`コマンドをPythonスクリプトフォルダーに登録します。ターミナルを一度再起動して、シェルがPATHで指定されたフォルダーを認識するようにしてください。ウィザードを開始するには`sweepy`を実行します。または、`sweepy --run`のようなコマンドオプションを追加することもできます。`python swee.py`を使用してスクリプトを直接実行することも可能です。
+`pip install -e .`はすべてのコア依存関係をインストールし、Python Scriptsフォルダに`sweepy`コマンドを登録します。シェルがPATHからそのフォルダを認識できるよう、ターミナルを一度開き直してください。ウィザードを開始するには`sweepy`を実行するか、`sweepy --run`などのコマンドオプションを追加してください。`python swee.py`でスクリプトを直接実行することもできます。
 
-そのコマンドを実行すると、4つの組み込み済みのエンジンが利用可能になります。ウィザードは必要に応じて3つのオプションのエンジンを提供します。また、手動で別の要件ファイルをインストールすることはありません。
+### <a name="check-changes-before-pushing"></a>プッシュ前に変更を確認する
 
-互換性のあるすべてのエンジンを事前に取得するには、同じコマンドにフラグを1つ追加してください。
+テストツールを一度インストールします:
+
+```bash
+python -m pip install -r requirements.txt -r requirements-dev.txt
+```
+
+このチェックアウトでpre-pushフックを有効にします:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+macOSまたはLinuxでは、`chmod +x .githooks/pre-push`も実行してください。
+
+各プッシュの前に、フックは次の処理を行います:
+
+- Ruffを実行します。
+- カバレッジ付きで全テストスイートを実行します。
+- いずれかのチェックが失敗した場合、プッシュを停止します。
+
+フックは実際に動作する最初のインタープリターを使用し、`python`、`python3`、次に`py -3`を試します。このフォールバックはWindowsで重要です。Microsoft Storeのエイリアスが、Ruffが起動する前に終了コード9009で終了するスタブで`python`を隠すことがあるためです。
+
+GitHub ActionsはUbuntu上でPython 3.10、3.11、3.12もチェックします。
+
+この1つのコマンドで4つの組み込みエンジンが手に入ります。ウィザードは必要に応じて3つのオプションエンジンを提供し、2つ目のrequirementsファイルを手動でインストールする必要はありません。
+
+代わりに互換性のあるすべてのエンジンを事前に取得するには、同じコマンドに1つのフラグを追加します:
 
 ```bash
 pip install -e ".[all-engines]"
@@ -88,11 +117,11 @@ python tools/fetch_geo_data.py --all
 
 `--all`は、米国のZIPファイルや都市情報も処理しますが、これらはチェックアウト処理から除外されます。米国に関する情報は、該当する国や都市のデータが存在するまで、国や都市のテーブルを参照します。
 
-`sweepy`を実行すると、ウィザードのタイルベースのインターフェースが開きます。**Start Sweep**、**Build Profile**、**Load Profile**、**Sweep Settings**、**Sweepy’s Toolbox**、**Exit Sweepy**の間を矢印キーで移動し、Enterキーを押します。タイル上のテキストにはアクションが平易な言葉で表示されます（例：**今すぐ求人検索を開始**）。**Load Profile**では、次回の処理で使用する保存済みのプロフィールを選択できます。ツールボックスにはプロフィールの編集機能、エンジンの管理、デバッグログの確認、ヘルプ情報、最近のログの閲覧、ドキュメントの変換、更新機能が含まれています。**Build Profile**では、名前、希望する職種、所在地、履歴書のパスを入力します。処理が完了するとプロフィールが保存されます。プロフィールを直接編集するには`sweepy --setup --profile profiles/your_profile.yaml`を実行します。
+`sweepy`を実行すると、ウィザードのタイルベースのランチパッドが開きます。矢印キーで**Start Sweep**、**Build Profile**、**Load Profile**、**Sweep Settings**、**Sweepy's Toolbox**、**Exit Sweepy**の間を移動し、Enterを押します。タイルのサブタイトルは**Run your job search now**や**Open a search you saved**のように、動作を平易な言葉で示します。**Load Profile**では、次のスウィープで使用する保存済みプロフィールを選択できます。ツールボックスにはプロフィール編集、エンジン管理、デバッグログ、ヘルプ、最近のログ、ドキュメント変換、更新が含まれます。**Build Profile**では名前、希望職種、場所、履歴書のパスを収集します。ウィザードは完了時にプロフィールを保存します。プロフィールを直接編集するには`sweepy --setup --profile profiles/your_profile.yaml`を実行します。
 
 サブメニューは**← Back**で開き、元のメニューに戻ります。Escキーも同様の機能を果たします。質問に答える際にEscキーを押すと、前の回答が再表示されます。サブメニュー内ではEscキーで一つ上位のメニューに移動します。ウィザード画面ではEscキーで画面を閉じます。Ctrl+Cキーでどこからでもプログラムを終了できます。
 
-新しいバージョンがリリースされた場合は、以下のコマンドを実行してください：
+バージョンがリリースされたときに新しいコードを取得するには、次を実行します:
 
 ```bash
 sweepy --update
@@ -100,7 +129,7 @@ sweepy --update
 
 SweepyはGitリモートリポジトリをチェックし、チェックアウト内容を自動的に更新します。既にインストールされている`requirements.txt`やその他のエンジンも再インストールされます。未コミットの変更がある場合はチェックアウト内容の変更を拒否します。新しいバージョンを確認したい場合は`sweepy --check-update`を使用してください。
 
-それから初回の求人検索を実行します。
+次に、最初のスウィープを実行します:
 
 ```bash
 sweepy --run
@@ -108,7 +137,7 @@ sweepy --run
 
 `--run`は最後に保存したプロフィールを使用して検索を行います。別のプロフィール名を設定するには`sweepy --profile profiles/your_profile.yaml`を使用してください。
 
-プロフィール設定を変更せずに一度だけ検索を実行する場合は、重複する求人情報のチェックをオフにします。
+プロフィール設定を編集せずに、1回の実行で重複チェックをオフにします:
 
 ```bash
 sweepy --run --no-dedupe
@@ -125,7 +154,25 @@ sweepy --run --reset-history     # forget them, then sweep
 sweepy --reset-history           # forget the last profile's history and exit
 ```
 
-スクリプトを使用してSweepyを実行する場合、プロンプトなしでプロフィールの作成や更新が可能です。
+ボードリストを増やすか、以前のスウィープで除外されたものを再確認します:
+
+```bash
+sweepy --discover-boards                     # names and indexes, no seed file
+sweepy --discover-boards --deep              # add the paced Wayback CDX walk
+sweepy --discover-boards --platforms lever --limit 40
+sweepy --run --recheck-boards                # ignore the seven-day dead registry
+```
+
+スウィープはデフォルトでステージヘッダーと終了ブロックを出力し、何も返さなかったソースを1行ずつではなく1行にまとめます。より多くまたは少なく表示するには:
+
+```bash
+sweepy --run --verbose-sources   # one line per source, board, and URL
+sweepy --run --quiet             # stage headers and the closing block only
+```
+
+プロフィールで`log.console`を`verbose`または`quiet`に設定し、フラグを省略します。保存された検索認証情報を削除するには`sweepy --forget-search-key`を使用します。
+
+Sweepyをスクリプト化する際に、プロンプトなしでプロフィールを作成または更新します:
 
 ```bash
 sweepy --setup --non-interactive \
@@ -140,7 +187,7 @@ sweepy --setup --non-interactive \
 
 Sweepyはファイルを書き出す前に有効なエンジンを確認します。必要なフィールドが欠落している場合、その理由とともにすぐにエラーが発生します。インタラクティブなウィザードでは、OpenRolesの会社名を空白のままにしてそのエンジンをスキップできます。OpenRolesは名前付けられた求人ボードのみを検索します。OpenRolesを有効にする非インタラクティブなプロフィールには依然として`--openroles-companies`が必要です。非インタラクティブな設定項目には`--sources`、`--jobspy-sites`、`--hirehunt-sources`、`--jobdrop-sites`、`--openroles-companies`、`--timeout`、`--cache-ttl`、`--no-cache`、`--history-days`、`--no-history`、`--job-tracking`、`--no-job-tracking`が含まれます。
 
-プロンプトよりもエディタを使用したい場合は、プロフィールファイルを直接入力してください。
+プロンプトやツール呼び出しよりもエディターを好む場合は、プロフィールファイルに入力します:
 
 ```bash
 cp profiles/template_custom.yaml profiles/my_search.yaml
@@ -160,17 +207,17 @@ sweepy --convert path/to/resume.docx
 
 検索には30秒から90秒かかります。Sweepyは処理進行中に進捗状況を表示します。
 
-1. 手順は以下の通りです：
-2. プロフィールを読み込む。
-3. 設定したプラットフォーム全体で求人情報を検索する。
-4. リンクの有効性を確認し、期限切れのリンクを除外する。
-5. 各職種をユーザーの履歴書と照合して評価する。
+1. 1. **プロフィールを読み込みます。**
+2. 2. 有効にしたプラットフォーム全体で**求人を検出します**。
+3. 3. **リンクを検証し**、期限切れのものを除外します。
+4. **各職種を採点** あなたの履歴書と照らし合わせて。
+5. 5. **レポートを作成します。**
 
 ## <a name="what-you-get"></a>レポートを生成する
 
 各実行処理では、日付がタイムスタンプとしてファイル名に追加され、`results/`フォルダに保存されます。以前に生成されたレポートはそのまま残ります。MCPを通じて実行される処理では、ファイル名に`mcp`が追加されます（例：`paralegal_nyc_mcp_2026-10-27-223115.pdf`）。このタイムスタンプはマシンの時計に基づいています。`export.timezone`を設定することで、ファイル名の形式を別のゾーンに合わせることができます。
 
-- 出力されるファイルの形式はPDFです。各職種ごとに1枚のカードが表示され、マッチ度、給与、福利厚生情報、応募用のリンクが含まれます。
+- **PDFレポート。** 役割ごとに1枚のカードで、マッチスコア順に並べ、給与、福利厚生、応募リンクを含みます。
 - **CSVファイル**：各カード情報、求人情報の全文、およびSweepyが後続の処理でコピーする8つのジョブ追跡用列が含まれています。Excel、Google Sheets、またはNotionで開いてください。より小さなファイルサイズにしたい場合は、`export.description_chars`を正の数に設定してください。カットされたデータの末尾には、省略された文字数が記載されたメモが付きます。
 - **JSON形式のファイル**。他のツールでも読み取れる同じデータが格納されています。
 
@@ -180,7 +227,7 @@ sweepy --convert path/to/resume.docx
 
 Sweepyには4つのエンジンが搭載されており、さらに3つをダウンロードすることができます。`ats`エンジンは応募者管理システム（ATS）を直接読み取ります。どのエンジンを使用しても、プロフィールの表示内容は同じです。
 
-| エンジン | 利用可能か | スクレイピング対象 | プロキシ | ユーザーエージェント | 説明 |
+| エンジン | 可用性 | スクレイピング対象 | プロキシ | User-Agent | 説明 |
 |---|---|---|---|---|---|
 | `jobspy` | ビルトイン | LinkedIn, Indeed, Glassdoor, ZipRecruiter, Google Jobs, Bayt, Naukri, BDJobs | はい | はい | トグル |
 | `ats` | ビルトイン機能 | Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Recruitee, Personio, Rippling, BuiltinNYC, Computrabajo | なし | なし | 常に |
@@ -192,7 +239,7 @@ Sweepyには4つのエンジンが搭載されており、さらに3つをダウ
 
 これらの行には、各エンジンが要求する情報の名称が記載されています。どのような回答が得られるかは、使用しているネットワークによって異なります。LinkedInではアカウントなしでも求人情報を取得できます。IndeedおよびGlassdoorでは自動化されたリクエストの前にボットによるチェックが行われ、ZipRecruiterではすべての求人検索に対して`403`という応答が返されます。典型的な「スウィープ」処理ではLinkedIn、Google Jobs、ATS（Application Tracking System）から情報を収集しますが、これら3つのサイトからは何も返されません。Sweepyでは情報が返されない各ソースを記録し、PDF出力ではその空白部分がカウントの横に表示されます。以下のセクションでは、それぞれの処理にかかる費用や`ats`ルートがどのように対応しているかが説明されています。
 
-`jobdrop` reports a metadata conflict with JobSpy: it pins `curl-cffi<0.8`, while JobSpy requires `curl_cffi>=0.16.2`. The pin is stale. `jobdrop` runs fine on the newer library, which still includes every impersonation profile it uses (`safari17_2_ios`, `chrome120`, `chrome124`).
+`jobdrop` は JobSpy とのメタデータ競合を報告します。`curl-cffi<0.8` を固定していますが、JobSpy は `curl_cffi>=0.16.2` を要求しています。この固定は古くなっています。`jobdrop` は新しいライブラリでも正常に動作し、そのライブラリには、使用するすべての偽装プロファイル（`safari17_2_ios`、`chrome120`、`chrome124`）が依然として含まれています。
 
 単純に`pip install`を使用してもうまくいきません。`--install-engines all`を使用すると`jobdrop`が除外されてしまいます。サポートされている方法でインストールするには`--allow-engine-conflicts`を追加してください。Sweepyは`--no-deps`を使って`jobdrop`をインストールし、その後他の要件も解決するため、`curl_cffi`はJobSpyのバージョンのままで済み、両方のエンジンが動作します。
 
@@ -204,13 +251,13 @@ sweepy --install-engines jobdrop --allow-engine-conflicts
 
 `pip check`の設定後も、`jobdrop`の古い上限値が引き続き表示されています。この警告は実行中のコードではなく、メタデータに関するものです。
 
-ウィザードを開き、「Sweepy’s Toolbox」を選択した後、「Download job engines」を選びます。その画面には各エンジンの利用可能な求人ボードやインストール状況が表示されます。実行する前に`pip`というメッセージが表示されます。プロフィールを作成する際に不足しているエンジンを選ぶと、同じダウンロードオプションが提供されます。Sweepyはユーザーの確認なしにインストールを行いません。
+または、ウィザードを開いて**Sweepy's Toolbox**を選択し、次に**Download job engines**を選択します。その画面には各エンジンのボードとインストール状態が一覧表示されます。`pip`を実行する前に確認を求めます。プロフィールの作成中に不足しているエンジンを選択すると、ウィザードが同じダウンロードを提供します。Sweepyは確認なしにインストールを実行することはありません。
 
 ### <a name="free-public-feeds"></a>無料のパブリックフィード
 
 `free_api`は、Remotive、RemoteOK、Arbeitnow、Jobicy、Himalayas、Working Nomadsといった6つのエンドポイントからデータを取得します。キーやアカウント情報、ブラウザの設定は不要です。1回のスキャン処理ごとに各フィードから1件のリクエストが送信されます。Jobicyでは検索キーワードが`tag`として使用されます。残りの5つのエンドポイントでは、指定された期間内の最新の求人情報が公開されます。
 
-エンジンが起動しました。2026年12月1日時点のデータによると、各フィードごとに1回のスキャン処理を行った結果、**542件の求人情報が読み取られましたが、**これらのプロフィールが検索していた14の技術ライター職や7つの倉庫関連職のいずれにもマッチするものはありませんでした。同じスキャン処理を再度実施したところ、**リモートワーク可能なエンジニア、デザイナー、マーケティング職については170件のマッチがあり、それぞれの職種に関する詳細情報が得られました。**自分の職務内容がこれらの職種に該当する場合は、エンジンを有効にしてください。
+このエンジンはオフの状態で開始します。2026-12-01に測定した、フィードごとに1回の新しいスウィープでは、**542件の求人が読み取られ、これらのプロフィールが検索する14のテクニカルライター職種や7つの倉庫職種のいずれにも一致はゼロ**でした。同じスウィープで、リモートのエンジニアリング、デザイン、マーケティング職種については**170件の一致**が返され、それぞれに完全な本文が含まれていました。職種がこれらのファミリーに合う場合にオンにしてください:
 
 ```yaml
 sources:
@@ -254,11 +301,23 @@ sources:
     providers: [adzuna, usajobs]
 ```
 
-変数が未設定のサービスのプロフィールを処理すると、最初のリクエスト前に処理が停止し、その変数の値と登録ページが表示されます。サービスが受け付けないキーがある場合、または1日あたりの呼び出し回数の制限に達した場合は、処理範囲に隙間が生じ、他のサービスへのスキャン処理が続行されます。エンジンは初期状態（キーが設定されていない状態）で起動し、デフォルト設定では一切リクエストを送信しません。
+変数が設定されていないサービスを指定したプロフィールは、最初のリクエストの前に停止し、変数とサインアップページを表示します。サービスが拒否したキー、または1日の呼び出し上限に達した場合は、カバレッジのギャップを記録し、スウィープは他のサービスで続行します。このエンジンはオフの状態で開始します。キーが設定されていない場合、デフォルトのスウィープはこのエンジンにリクエストを一切送信しません。
 
 ### <a name="ats-seed-lists"></a>ATSシードリスト
 
-9つのネイティブなリーダー（Greenhouse、Ashby、Lever、Workable、SmartRecruiters、Workday、Personio、Recruitee、Rippling）は`data/sources/`の下にシードファイルを保持している。各ファイルには1つの雇用主情報が1行ずつ記載されており、これらのファイルにキー（key）は必要ない。
+9つのネイティブリーダーには`data/sources/`の下にオプションの雇用主リストがあります: Greenhouse、Ashby、Lever、Workable、SmartRecruiters、Workday、Personio、Recruitee、Ripplingです。新しいプロフィールではこれらのリストはオフのままです。雇用主ボードを直接指定するか、`sources.seed_lists.enabled: true`を設定して厳選されたリストを追加します:
+
+Built In NYCは雇用主名の代わりにカテゴリパスを使用します。`sources.builtinnyc.categories`を設定してパスを直接選択します。空のリストは、シードリストが有効な場合にのみ`data/sources/builtin_categories.txt`を読み取ります。
+
+```yaml
+sources:
+  seed_lists:
+    enabled: true
+  greenhouse:
+    boards: [] # empty uses the curated list only when seed lists are enabled
+```
+
+名前付きボードIDは、シードリストがオフのままでも機能します。オプトインしたプロフィールは、これらのリーダーにAPIキーを必要としません:
 
 ```text
 monzo       # 61 postings, UK, GB
@@ -266,13 +325,32 @@ cultureamp  # 7 of 25 postings in Australia, AU
 deliveroo   # 197 postings, UK/FR/IE, ALL
 ```
 
-各行の末尾には、そのサービスが提供されている国名が記載されています。また、雇用主が複数の国で求人情報を掲載している場合は`ALL`が記載されます。プロフィール情報については、該当する国にタグ付けされた行と`ALL`が記載された行が表示されます。例えば、「Sydney sweep」は「Berlin board」ではリクエストを行いません。「Untagged」の行は、Workdayでは「American」と解釈され、Greenhouse、Ashby、Lever、Workable、SmartRecruitersでは「open to all profiles」と解釈されます。
+各行は、それが提供する国、または雇用主が複数の国で1つのボードを通じて採用している場合は`ALL`で終わります。プロフィールは、自分の国にタグ付けされた行と`ALL`の行を読み取ります。シドニーのスウィープはベルリンのボードにリクエストを費やしません。タグのない行は、Workdayではアメリカンとして読み取られ、Greenhouse、Ashby、Lever、Workable、SmartRecruitersではすべてのプロフィールに開かれているものとして読み取られます。SmartRecruitersの行には、雇用主が採用するセクターを示す`sect:`タグが付くこともあり、セクターを選択したプロフィールはそれらに対応する行のみを読み取ります。
 
-シードリストは応募者データから作成され、各行にはその応募が確認された回数が記載されています。`engine_catalog`は、各読者が保持しているプロフィールの国別のシード数を示します。
+シードリストは収集された候補から成長し、各行はそれを証明した求人件数を保持します。`engine_catalog`は、各リーダーがプロフィールの国に対して保持するシード数を報告します。
 
-### <a name="workday-boards"></a>Workdayの求人ボード
+どのATSもテナントのディレクトリを公開していないため、ボードスラッグはどこかから取得する必要があります。`sweepy --discover-boards`は、誰が採用しているかをユーザーに尋ねることなくボードを見つけます。手動編集を必要としない3つの場所から雇用主名を収集します:
 
-`ats`エンジンはWorkdayのデータを読み取り、JSONでは公開されている求人情報ページから情報を取得します。`POST /wday/cxs/{tenant}/{site}/jobs`では1ページにつき20件の求人情報が表示され、詳細ページではその求人情報の本文がJSONのように返されます。キー情報やブラウザの使用、ページスクレイピングは行われません。`data/sources/workday_boards.txt`には検証済みのデータが保存されており、各雇用主ごとに1行ずつ記録されています。これらのデータは、求人情報の件数が確認された後にのみ追加されます。
+- **Ashby自身の顧客ページ** — Ashbyはページに埋め込まれたJSONでサービスを提供する企業を明示します。2026-12-08に測定: 161の名前、そのうち89がライブボードです。
+- **Hacker Newsの「Who is hiring」スレッド** — 毎月数百の雇用主。
+- **最新の結果ファイル** — 最後のスウィープがすでにあなたの職種を募集していると発見したすべての雇用主。
+
+urlscan.ioスキャンは、それらの名前が決して言及しないテナントを追加し、`--discover-boards --deep`はテナントを直接明示するInternet Archiveのインデックスのペース調整されたウォークを追加します。どちらも数分のリクエストを要するためオプションです。[Board discovery](https://pvega62.github.io/software/ja/docs/sweepy/reference/cli-reference)にはすべてのフラグが一覧表示されます。
+
+各ATSをプローブし、ボードがライブ求人で応答したスラッグのみを書き込みます:
+
+```text
+sweepy --discover-boards
+  * Employer names: 30 from Hacker News, 60 from the Ashby customer page, 20 from the last sweep
+  * Probing 110 employers against greenhouse, ashby, lever, workable
+  * New boards: ashby +45
+```
+
+スウィープが薄い結果を返すたびに実行してください。ボードを削除することはなく、推測されたスラッグはエンドポイントが求人件数を返した後にのみシードファイルに到達します。
+
+### <a name="workday-boards"></a>Workdayボード
+
+`ats`エンジンは、公開キャリアページが取得するJSONを通じてWorkdayを読み取ります: `POST /wday/cxs/{tenant}/{site}/jobs`は1ページに20件の求人を一覧表示し、詳細パスは求人本文をJSONとして返します。キーもブラウザもページスクレイピングも不要です。`data/sources/workday_boards.txt`は検証済みのシードを保持し、雇用主ごとに1行で、それぞれボードが求人件数で応答した後にのみ書き込まれます:
 
 ```text
 nvidia.wd5/NVIDIAExternalCareerSite   # 2000 postings, tech, NVIDIA
@@ -282,8 +360,10 @@ nvidia.wd5/NVIDIAExternalCareerSite   # 2000 postings, tech, NVIDIA
 
 ```yaml
 sources:
+  seed_lists:
+    enabled: true
   workday:
-    boards: ["nvidia.wd5/NVIDIAExternalCareerSite"]
+    boards: [] # empty uses curated boards because seed_lists is enabled
     pages: 3
     max_details: 15
     max_boards: 40   # seed mode reads the biggest boards first, capped here
@@ -298,7 +378,7 @@ sources:
     max_searches: 6
 ```
 
-`boards`が指定されていない場合、Sweepyはシードファイルを読み込み、最初に最大の求人ボードから処理を開始します。処理件数は`max_boards`までに制限されているため、長いシードリストでも一度の処理で数百件ものリクエストが発生することはありません。
+`boards`がリストされていない場合、Sweepyは`sources.seed_lists.enabled`がtrueの場合にのみシードファイルを読み取ります。最大のボードを最初に読み取り、リストを`max_boards`に制限します。
 
 各シード（seed）の最後には、そのシードがサービスを提供する国名が記載されている。また、雇用主が複数の国で求人情報を掲載している場合には`ALL`と表記される。ロンドンのプロフィールには英国向けの求人情報とグローバル向けの求人情報が含まれ、ベルリンのプロフィールにはドイツ向けの求人情報とグローバル向けの求人情報が含まれる。現在、Maersk、Salesforce、Cisco、Intel、PPGの5つのグローバル求人ボードが運用されており、いずれも複数の国からの求人情報が掲載されている。カナダの求人ボードとしてはAviva CanadaとBMOがあり、これらで全体が構成されている。以前は`load_workday_boards`が非米国向けのプロフィールに対応していたが、その情報は空のままだったため、海外における情報源は非常に限られていた。
 
@@ -349,13 +429,13 @@ Windows上でPython 3.13を使用して測定されました：
 
 ブラウザのバイナリファイルはPython環境の外にあり、初回使用時にダウンロードされます。
 
-- PlaywrightのChromiumビルドのサイズは約710MBです（Chromium本体およびヘッドレスシェルを含む）。
+- PlaywrightのChromiumビルドは約**710 MB**です。
 - FirefoxおよびWebKitを含むPlaywrightのフルセットは、約**1.2GB**の容量を占めます。
 - Camoufoxは、その隠密通信用のパスとして`jobdrop`を使用しており、初回起動時に修正済みのFirefoxをダウンロードします。
 
 Sweepyは、ブラウザを使用せずにすべての内蔵エンジンを実行します。コアインストールにはそれらのためのスペースは一切必要ありません。
 
-いつでも使用可能なエンジンとそのインストール状態を一覧表示する：
+エンジンとそのインストール状態をいつでも一覧表示します:
 
 ```bash
 sweepy --list-engines
@@ -365,10 +445,10 @@ sweepy --list-engines
 
 Sweepyは有料のエンジンを搭載していません。Apifyは廃止されました。Apifyが読み取っていたデータはLinkedInのものでしたが、JobSpyは既にキーやアカウントなしでそのデータを読み取ることができます。
 
-エンジンをインストールしただけでは動作しません。以下の3つの方法のいずれかでプロフィールに追加する必要があります：
+エンジンをインストールしてもオンにはなりません。次の3つの方法のいずれかでプロフィールに追加します:
 
-1. 1. **ウィザードの実行:** `sweepy`を実行し、**Sweepy’s Toolbox**を選択した後、**Manage job engines**を選択します。インストールされているエンジンには`[installed]`のタグが表示されます。該当するエンジンにチェックを入れると、ウィザードがその設定を求めます。
-2. 2. **プロフィールの編集:** プロフィールを読み込んだ後、レビュー画面から「Job Enginesの管理」を選択してください。
+1. 1. **ウィザード。** `sweepy`を実行し、**Sweepy's Toolbox**、次に**Manage job engines**、次に**Choose engines and settings**を選択します。インストール済みのエンジンには`[installed]`タグが表示されます。1つにチェックを入れると、ウィザードがその設定を求めます。
+2. 2. **プロフィール編集。** プロフィールを読み込み、レビュー画面から**Manage job engines**を選択します。
 3. **コマンドライン**：`--sources`にエンジンの名前を入力し、その設定を指定してください。
 
 ```bash
@@ -382,7 +462,7 @@ sweepy --setup --non-interactive --profile profiles/your_profile.yaml \
 
 プロフィール作成ウィザードのプラットフォーム設定画面では、Sweepyが検索できるすべての求人サイトが一覧表示されます。これらのサイトは使用しているエンジン別に分類されており、さらにユーザーが入力した場所に対応する国内の求人サイトも含まれます。元の14サイトだけでなく、合計79の求人サイトが一度に表示されます。
 
-| グループ | 求人ボード | タグ |
+| グループ | ボード | タグ |
 |---|---|---|
 | `jobspy` (8) | LinkedIn, Indeed, Glassdoor, ZipRecruiter, Google Jobs, Bayt, Naukri, BDJobs | `built in` |
 | `ats` (12) | グリーンハウス（Greenhouse）、アシュビー（Ashby）、レバー（Lever）、ワークエイブル（Workable）、ワークデイ（Workday）、スマートリクルーターズ（SmartRecruiters）、ペルソニオ（Personio）、リクルーティー（Recruitee）、リップリング（Rippling）、ビルトインNYC（Built-inNYC）、コンピュートラバホ（Computrabajo）、ロケールボードズ（Locale Boards） | `built in` |
@@ -392,7 +472,7 @@ sweepy --setup --non-interactive --profile profiles/your_profile.yaml \
 | `openroles` (4) | Greenhouse, Lever, Ashby, Workday | `needs download` | そして、会社名の表記が必要です。
 | `jobdrop` (33) | Google、Wellfound、Workday、iCIMS、Dice、USAJobs、Handshake など | `needs download`。これらはJobSpyと競合関係にある。 |
 
-各行には、エンジンの種類およびインストール状態（例：`Indeed  [jobspy · built in]`や`Wellfound  [jobdrop · needs download]`）が表示されています。各国の管理ボードは、その国に対応する`locale_boards`グループ内に表示されます（例：ロンドンの場合は`Reed  [national · GB]`、シンガポールの場合は`MyCareersFuture  [national · SG]`）。該当するボードをチェックすると、そのサイトに関連する情報が`locale_boards`として表示されます。選択を確定する前に、各ボードの詳細情報を確認できます。現地にインストールされていないエンジンに属するボードをチェックすると、ウィザードがそのエンジンをインストールするためのコマンドを表示します。インストール済みのエンジンに属するボードは`installed`と表示されます。保存されたプロファイルを再度開くと、既にチェックされているボードが表示されます。「Sweepy」機能により、プロファイル内に未インストールのエンジンに属するボードは保持され、インストールが完了するまでそのエンジンは処理されません。
+各行にはエンジンとインストール状態が表示されます（例: `Indeed  [jobspy · built in]` または `Wellfound  [jobdrop · needs download]`）。全国ボードはその場所の国に対応する専用の `locale_boards` グループに表示されます（例: ロンドンでは `Reed  [national · GB]`、シンガポールでは `MyCareersFuture  [national · SG]`）。新しいプロフィールでは、検索対象の国で利用可能なボードが選択されます。選択を確定する前にタグを確認できます。ローカルにインストールされていないエンジンのボードにチェックを入れると、ウィザードがそれをインストールするコマンドを表示します。インストール済みのエンジンでは代わりに `installed` が表示されます。保存済みのプロフィールを再度開くと、現在のボードがすでにチェックされた状態で表示されます。Sweepy は未インストールのエンジンのボードをプロフィールに保持し、スウィープはインストールが完了するまで警告を出してそのエンジンをスキップします。
 
 **SweepyのToolbox > Manage job engines > Choose engines and settings**内で`ats`を選択すると、ATS（応募管理システム）のチェックリストと全国規模の求人ボードへの参加オプションが表示され、`free_api`を選択すると公開求人情報のチェックリストが表示されます。
 
@@ -401,6 +481,8 @@ sweepy --setup --non-interactive --profile profiles/your_profile.yaml \
 ```yaml
 sources:
   enabled: [jobspy, ats, openroles]
+  seed_lists:
+    enabled: false
   greenhouse:
     discovery: broad
     concurrency: 20
@@ -431,7 +513,7 @@ orchestrator:
     cooldown_seconds: 30
 ```
 
-古いプロフィールも引き続き使用可能です。`sources.jobspy`の下にあるブール値は、個々のJobSpyボードのオン/オフを制御します。`sources.enabled`のリストがないプロフィールは、JobSpyおよび組み込みのATSリーダーをデフォルトで使用します。
+古いプロフィールも引き続き動作します。`sources.jobspy` 配下のボードのブール値は、個々の JobSpy ボードのオン・オフを引き続き切り替えます。プロフィールが `sources.enabled` を省略している場合、Sweepy は JobSpy を実行し、検索対象の国に対応する全国ボードを有効にします。雇用主の ATS リーダーには、名前付きのボード ID または明示的な `sources.seed_lists.enabled: true` オプションが必要です。
 
 - **説明文はデフォルトで表示されます。** スコアリングでは、求人情報の内容が履歴書と一致するかどうかが判定されます。より迅速な検索を希望する場合のみ、`fetch_descriptions`をオフにしてください。
 - **LinkedInではタイトルの間に2秒の間隔が設けられています。** JobSpyは各タイトルに対して1回のリクエストを送信しますが、連続したリクエストはLinkedInの制限機能を引き起こします。リクエストが拒否された場合、そのタイトルはスウィープ処理にはカウントされません。`sources.jobspy.request_delay_seconds`のデフォルト値は1であり、`429`の場合は約8秒後に再試行が1回行われます。`rate_limit_retries: 0`を設定すると再試行が無効になり、`rate_limit_backoff_seconds`を設定すると待機時間が変更されます。
@@ -456,14 +538,50 @@ report:
 ```
 
 - **1つのメトロでIndeedやLinkedInなどに行けます。** `primary_location`で目的地を選択し、次に`search.location`でさらに詳細を指定し、その後`search.locations`にある最初のエントリーを選びます。この場合でも、指定したすべての都市が対象地域として含まれます。
-- ZIPコードや半径の設定により、単独の都市の扱いが変更される。`zip`の設定ではその都市のみが対象となるが、`radius_miles`の設定では円内にあるすべての都市が対象となり、`location`の設定ではその都市の隣にある都市もリストに追加される。 以前は、`New York, NY`というプロフィールが「`11101`」の距離を25マイルと設定しており、その条件で都市単位でのみ投稿をフィルタリングしていました。そのためブルックリン、クイーンズ、ジャージーシティの投稿は表示されませんでした。しかし現在では、325件の投稿のうち77件ではなく147件が表示されるようになっています。
+- **ZIP と半径は単一の都市を上書きします。** `zip` と `radius_miles` を指定すると、円内のすべての都市に展開され、その横の `location` がリストに加わります。`11101` から 25 マイル以内の `New York, NY` を指定したプロフィールは、以前は都市だけで絞り込んでいたため、ブルックリン、クイーンズ、ジャージーシティが除外されていました。現在は 325 件の求人のうち 77 件ではなく 147 件が保持されます。
 - **`max_query_pairs`は乗算の範囲を示しています。** タイトルと所在地の組み合わせは上限値以下に抑えられます。3つの大都市が記載されているプロフィールでは、各大都市に対して12件ではなく4件のタイトルが表示されます。
-- PDFは上位の情報を表示し、CSVはすべての行を保持します。`report.max_postings`（デフォルト値300）はPDFが取得するデータの範囲を指定し、`report.max_cards`（デフォルト値24）は表示されるカードの数を設定します。CSVおよびJSONはすべての行を保持します。
+- **PDF は上位のカードを印刷し、CSV はすべての行を保持します。** `report.max_postings`（デフォルト 300）は PDF が描画する対象の集合を制限し、`report.max_cards`（デフォルト 24）は印刷するカードの数を設定します。CSV と JSON はすべての行を保持します。
 - **キャッシュは自動的にクリアされます。** 実行するたびに`cache.ttl_seconds`より後ろのデータが削除され、最大で2,000件までしか保持されません。そのため、全国規模のプロフィール情報を保存するとファイルサイズが無制限に増大してしまいます。
 
-### <a name="outside-the-united-states"></a>アメリカ合衆国以外
+### <a name="paid-in-the-currency-you-think-in"></a>普段使っている通貨で支払い
 
-Sweepyは、244カ国にまたがる34,255都市の地名情報を含むデータベースから地名を読み取ります。さらに、252の国に関する詳細情報（その国の構成地域など）も含まれているため、ロンドンで作成されたプロフィールもニューヨークで作成されたプロフィールと同様に処理されます。
+カードには求人票自体の金額が表示され、その隣に同じ金額があなたの通貨で表示されます：
+
+```yaml
+report:
+  currency_conversion:
+    enabled: true      # default
+    target: ""         # blank follows the profile's country; or write "USD", "CAD", "EUR"
+```
+
+- **換算は表示上のものです。** `min_amount`、`max_amount`、`currency` は求人が印刷したとおりに正確に保持されます。換算された数値は `converted_currency`、`converted_min_amount`、`converted_max_amount`、`fx_rate`、`fx_as_of`、`converted_comp` に入り、カードには `≈ 70K - 81K USD @ 2026-12-08` として印刷されます。
+- **求人は決して除外されません。** `min_salary` はプロフィール自身の通貨の数値のみを比較し続けます。古いレートでは実際の求人が隠れてしまうためです。
+- **レートは `api.frankfurter.app` を通じて ECB の参照フィードから取得されます**。キーもアカウントも不要です。応答は 1 日間キャッシュされ、`data/fx/rates.json` はコミット済みのスナップショットなので、オフライン実行でも描画できます。レートのないペアは、架空の数値を表示する代わりに元の数値を保持します。
+
+### <a name="searching-board-hosts-with-your-own-api-key"></a>独自の API キーでボードホストを検索する
+
+一部の求人は、どの ATS ディレクトリにも掲載されていないボードホストに存在します。Sweepy は検索エンジンにそれらを問い合わせることができます。
+
+```yaml
+site_search:
+  enabled: true        # default; with no stored key the layer does nothing
+  provider: brave      # brave, tavily, or searxng
+  cadence: weekly      # every_sweep, weekly, or custom
+  rotate_days: 7       # used only when cadence is custom
+  queries_per_sweep: 0 # 0 means one full pass for the chosen cadence
+  cache_hours: 24
+```
+
+`Sweepy's Toolbox → Set up API search` を実行してプロバイダーを選択し、非表示のプロンプトにキーを貼り付けると、Sweepy は保存する前に 1 回のライブクエリでそれを検証します。キーはオペレーティングシステムのシークレットストア（Windows では DPAPI、macOS では Keychain、Linux では Secret Service）に保存され、平文のフォールバックはありません。プロフィールにはプロバイダーと実行間隔のみが記録されます。`sweepy --forget-search-key` で削除でき、環境変数の `SWEEPY_BRAVE_KEY`、`SWEEPY_TAVILY_KEY`、または `SWEEPY_SEARXNG_URL` はストアより優先されます。
+
+SearXNG インスタンスにはキーが不要なため、そのベース URL が唯一の認証情報となり、`site_search.base_url` としてプロフィールに保持されます。Sweepy はプロフィールが指定したプロバイダーを呼び出し、スウィープ、MCP の `site_search` ツール、および `engine_catalog` はすべて同じ応答を読み取ります。
+
+実行間隔が存在する理由はコストです。Brave は月に 20 ドルのクレジットを提供し、Tavily はカードなしで 1,000 クレジットを提供し、自分でホストする SearXNG インスタンスは無料で応答します。`weekly` はスウィープごとに 1 つのボードホストをローテーションするため、毎日のプロフィールではフルパスのクエリのほんの一部のコストで済みます。
+
+
+### <a name="outside-the-united-states"></a>米国以外
+
+Sweepy は 244 か国の 34,255 都市を収録した同梱の地名辞典と、252 エントリの国テーブルおよびその下位区分から地名を読み取るため、ロンドンで作成されたプロフィールはニューヨークで作成されたものと同じように動作します。
 
 ```yaml
 name: "London Sales"
@@ -478,7 +596,7 @@ search:
 - **曖昧な名称については根拠をもとに判断する。** `Berlin, CT`、`Hamburg, PA`、`Toronto, OH`はアメリカ関連のものとして扱う。`Berlin, Germany`および`Toronto, Canada`については海外の情報を参照する。どちらの国にも該当する可能性があり、他の情報がない場合はその国の情報を使用しない。その場合、求人情報自体は削除されずにそのまま残される。この処理により、Indeed経由での検索も行われない。`London, UK`を記入するか`country: GB`を設定することでルーティングを変更でき、適用された際にはログにその変更内容が記録される。
 - **`min_salary`**はプロフィール情報に記載されている国の通貨を表します。Sweepyでは為替レートは提供されません。他の通貨で表示されている求人情報は、古い為替レートによって本当の求人情報が見えなくなる恐れがあるため、たとえ金額が基準以下であっても掲載されます。
 - **各クエリは対応する国のIndeedサイトに送信されます。** `country: GB`はindeed.co.ukにクエリを送信しますが、アメリカのIndeedサイトには送信しません。Indeedは252カ国のうち71カ国向けに専用のサイトを提供しています。ドミニカ共和国、ラオス、マリ、ロシアなどの残りの国々ではLinkedInや公開されているリモートワーク関連の情報が利用され、レポートではその差異が示されます（空の結果として表示されることはありません）。
-- この引き継ぎ処理では、該当するチャネルが存在しない場合はそれを除外しています。ロンドンでのスウィープ処理では`uk.indeed.com`が参照されていますが、ZipRecruiter、GovernmentJobs、Snagajob、Craigslistは除外されています。これは`www.indeed.com`および`london.craigslist.org`の両方が北米を対象地域としているためです。Indeedがサービスを提供していない国では、引き継ぎ処理に関する情報は空のままであり、その理由もレポートに記載されています。
+- **引き継ぎでは、そこに存在しないチャネルが除外されます。** ロンドンのスウィープは `uk.indeed.com` をリンクし、ZipRecruiter、GovernmentJobs、Snagajob、Craigslist を除外します。`www.indeed.com` と `london.craigslist.org` はどちらも北米を指しているためです。Indeed がサービスを提供していない国では、引き継ぎブロックは空になり、レポートにその理由が記載されます。
 - **Workdayのシードデータは、ある国に属するか、すべての国に属します。** プロフィール情報では、その国にタグ付けされたシードデータに加えてグローバルなシードデータも読み取られ、もし特定の国のシードデータがない場合は「その国に該当するデータはない」と表示されます（オハイオ州に関するリクエストは行われません）。現在、検証済みの46のシードデータのうち13が米国以外で回答しています：Maersk、Salesforce、Cisco、Intel、PPG、Mastercard、ASML、Sony、Blackstone、Bain Capital（複数国）、Aviva Canada、BMO、CIBC（カナダ）です。
 - **タイトルは使用言語に応じて表示されます。** 各セクターでは、英語版のタイトルに加えて現地語版のタイトルも用意されています。例えば、イギリス向けには`sales assistant`および`staff nurse`、スペイン・ラテンアメリカ向けには`ejecutivo de ventas`および`enfermero`があり、さらに販売促進のためにフランス語、ドイツ語、ポルトガル語、イタリア語版のタイトルも存在します。利用可能な言語は合計9種類です（`en-GB`、`en-CA`、`es`、`fr`、`de`、`pt`、`it`、`sv`、`nl`）。どの言語のタイトルを使用するかは`location`で設定します。ロンドン向けのプロファイルでは`staff nurse`が、サントドミンゴ向けのプロファイルでは`ejecutivo de ventas`が自動的に選択されます（追加の設定は不要です）。現地語版のタイトルを使用する場合には別途料金が発生し、その件数は`max_locale_queries`（デフォルト値：4）で制限されます。残りの言語版の投稿も引き続き受け付けられます。`locale`を設定すると国別の設定を上書きでき、`title_aliases`を入力するとセクターで対応していない言語版のタイトルも追加できます。また、これらの言語版のタイトルも自動的に検索対象に含まれます。
 - **17の業界ではイギリス英語が使用され、3つの業界ではカナダ英語が使用されています。** ロンドンの倉庫では`warehouse operative`、`transport manager`、`distribution centre manager`を検索しています。イギリスの病院では`healthcare assistant`と`carer`を検索しています。トロントのクリニックでは`registered practical nurse`を検索しています。カナダ英語は独自の`en-CA`ブロックに分類されており、そのタイトルのほとんどがアメリカのリストと共通しています。`en-GB`ブロックのない業界は標準的な情報のみを保持しています。アメリカ側からの検索では、以前と同じクエリが送信されます。スウェーデン語とオランダ語は、コンピューター・数学、セールス、オフィス・管理サポート、輸送といった市場で採用活動を行っている4つの業界に含まれています。
@@ -496,37 +614,40 @@ sources:
     max_details: 8         # posting pages read per sweep, across every title
 ```
 
-| ボード | 国家 | アクセス方法 | 返されるデータ |
+| ボード | 国 | アクセス | 返される内容 |
 |---|---|---|---|
-| `mcf` MyCareersFuture | シンガポール | 公開中（応募資格なし） | 法律により給与の記入が義務付けられています。給与範囲は地域と求人情報の公開日付と共に明記されています。 |
-| `ba` アルバイツアゲンツュア・ヨブズーヘ（Arbeitsagentur Jobsuche） | ドイツ | クライアントがエージェンシーのウェブアプリを通じて送信する情報 | ドイツの雇用主がエージェンシーに報告する求人情報；詳細エンドポイントから求人情報の本文が取得される |
-| `mjm:ng` MyJobMag | ナイジェリア | 入会無料（パスワード不要） | 1ページに20件の求人情報が掲載されており、各求人情報ページには都市名、州名、日付が記載されたschema.orgのデータが含まれている | `JobPosting`
-| `mjm:ke` MyJobMag | ケニア | 公開中（キーなし） | 読者は同じです。ケニアのページにはスキーマブロックが含まれていません。都市名はページ内のキー情報行から取得されます。 |
-| `mjm:za` MyJobMag | 南アフリカ | 公開中（キーなし） | 同じ読者が再び訪れる…ランド（南アフリカの通貨単位）で表示 |
-| `cj` CareerJunction | 南アフリカ | 公開中（キーなし） | 1ページに25件の求人情報が表示され、各情報にはランド通貨の範囲、都市名、掲載日が記載されている。 |
-| `tnj` Tanitjobs | チュニジア | 開放中（応募にキー不要） | 雇用主と都市名が記載されたフランス語のカード |
-| `jobtech` アルベツフォルメルリンゲン | スウェーデン | 公開求人；キーなし | このエージェンシーの公開検索API：町名、職業、給与形態、および求人情報が構造化されたフィールドとして提供される |
-| `reed` リード | イギリス | 公開中（キーなし） | 1ページに27枚のカードが表示され、それぞれに給与範囲、町の名前、および求人情報が記載されている。 |
-| `jobbank` ジョブバンク・カナダ | カナダ | 公開中（応募にキーは不要） | 職務内容や給与、勤務地が記載された25件の求人情報が1ページに表示される連邦政府の求人サイト |
-| `talentca` Talent.com Canada | カナダ | 公開中（応募にキーは不要） | 1ページに20件の求人情報が表示され、給与範囲はカード内のアイコンラベルに記載されている |
-| `elempleo` Elempleo | コロンビア | 公開中（キーなし） | 1ページに雇用主情報と投稿日が表示される20件の求人情報 |
-| `empregos` Empregos.com.br | ブラジル | 公開中（パスワード不要） | 1ページに雇用主情報が20件表示される |
-| `bayt` Bayt | アラブ首長国連邦 | 応募資格なし | 1ページに30件の求人情報が表示され、各情報には都市名、国名、給与範囲が記載されている |
-| `jbm:gh` Jobberman | ガーナ | 公開中（応募にキー不要） | 1ページに20件の求人情報が表示されます。バッジの行には町名、雇用形態、給与情報が記載されています。 |
-| `jbm:ng` Jobberman | ナイジェリア | 公開中（応募にキーは不要） | ナイジェリアのホスト上で、ナイラ建てで同じ読み取り環境が利用可能 |
-| `jwk` Jobweb Kenya | ケニア | 公開中（キーなし） | 1ページに24件の求人情報が表示され、町名と日付が記載されている |
-| `jobswa` ジョブズ・WA | 西オーストラリア州 | 公開中（応募にキーは不要） | 西オーストラリア州政府が運営する求人サイトです。2件のリクエストがあります。このページには5つの隠しフィールドが含まれており、結果はTurbo Stream形式で表示されます。 |
-| `ethical` エシカル・ジョブズ（Ethical Jobs） | オーストラリア | 公開中（応募にキーは不要） | 1ページに30件の求人情報が表示され、地域、郊外、雇用主の情報が記載されています。この全国的非営利団体が運営する求人サイトで、シドニーとメルボルンの求人情報を網羅している唯一の閲覧可能なサイトです。 |
-| `qldjob` SmartJobs クイーンズランド | クイーンズランド | 公開中（キーなし） | 州政府が運営する求人サイト。`in_position`を検索した結果、州内の公的機関向けの求人情報が1件見つかった。 |
-| `nzgovt` ニュージーランド政府の求人情報 | ニュージーランド | 公開中（応募に必要なキーなし） | 雇用主、所在地、掲載日、締切日、および給与範囲（ニュージーランドドル）が記載された公的機関向けの求人情報です。`robots.txt` 検索機能を利用できます。 |
+| `mcf` MyCareersFuture | シンガポール | オープン、キー不要 | 給与は法律で必須です。給与範囲は地区と掲載日を含む構造化された形で届きます |
+| `ba` Arbeitsagentur Jobsuche | ドイツ | 機関自身の Web アプリが送信するクライアントキー | ドイツの雇用主が機関に報告する求人。求人本文は詳細エンドポイントから取得します |
+| `mjm:ng` MyJobMag | ナイジェリア | オープン、キー不要 | 1 ページ 20 枚のカードで、各求人ページは都市、州、日付を含む schema.org の `JobPosting` を公開しています |
+| `mjm:ke` MyJobMag | ケニア | オープン、キー不要 | 同じリーダーです。ケニアのページは schema ブロックを公開していません。都市はページ自身のキー情報行から取得します |
+| `mjm:za` MyJobMag | 南アフリカ | オープン、キー不要 | 同じリーダーで、通貨はランドです |
+| `cj` CareerJunction | 南アフリカ | オープン、キー不要 | 1 ページ 25 枚のカードで、それぞれランドの範囲、都市、掲載日を印刷します |
+| `tnj` Tanitjobs | チュニジア | オープン、キー不要 | 雇用主と都市を示すフランス語のカード |
+| `jobtech` Arbetsformedlingen | スウェーデン | オープン、キー不要 | 機関の公開検索 API。都市、職種、給与形態、求人本文を構造化フィールドとして提供します |
+| `reed` Reed | 英国 | オープン、キー不要 | 1 ページ 27 枚のカードで、それぞれ給与範囲、都市、掲載者を印刷します |
+| `jobbank` Job Bank Canada | カナダ | オープン、キー不要 | 連邦ボードで、1 ページ 25 枚のカードに給与と都市が含まれます |
+| `talentca` Talent.com Canada | カナダ | オープン、キー不要 | 1 ページ 20 枚のカードで、給与範囲はカード自身のアイコンラベルにあります |
+| `eluta` Eluta | カナダ | オープン、キー不要 | 1 ページ 20 枚のカードで、それぞれ雇用主、都市、給与範囲を印刷します。ボードは時給を `/hr` 付きで、年額を接尾辞なしで印刷するため、リーダーは桁の大きさを単位として読み取ります |
+| `alberta` Alberta Job Postings | アルバータ | オープン、キー不要 | 州政府のボードで、1 ページ 50 行です。アルバータ専用のため、トロントのプロフィールでは読み取りません。州が雇用主なので、ボードは雇用主を印刷しません |
+| `bandana` Bandana | 米国 | オープン、キー不要 | ローカルファーストのインデックスです。検索には都市中心とバウンディングボックスが必要で、行にタイトルがないため、リーダーはクエリごとに最大 12 の求人ページを読み取ります。場所を特定できない都市では、どこかの米国結果ではなく何も返しません |
+| `elempleo` Elempleo | コロンビア | オープン、キー不要 | 1 ページ 20 枚のカードに雇用主と相対的な掲載日が含まれます |
+| `empregos` Empregos.com.br | ブラジル | オープン、キー不要 | 1 ページ 20 枚のカードで、それぞれに雇用主が含まれます |
+| `bayt` Bayt | アラブ首長国連邦 | オープン、キー不要 | 1 ページ 30 枚のカードで、それぞれ都市、国、給与範囲を印刷します |
+| `jbm:gh` Jobberman | ガーナ | オープン、キー不要 | 1 ページ 20 枚のカードで、バッジ行に都市、雇用形態、給与が含まれます |
+| `jbm:ng` Jobberman | ナイジェリア | オープン、キー不要 | ナイジェリアのホストで動作する同じリーダーで、通貨はナイラです |
+| `jwk` Jobweb Kenya | ケニア | オープン、キー不要 | 1 ページ 24 枚のカードに都市と日付が含まれます |
+| `jobswa` Jobs WA | 西オーストラリア | オープン、キー不要 | 州政府のボードで、WA 専用です。2 つのリクエストが必要です。ページには 5 つの隠しフィールドが含まれ、結果は Turbo Stream として届きます |
+| `ethical` Ethical Jobs | オーストラリア | オープン、キー不要 | 1 ページ 30 枚のカードで、それぞれ地域、郊外、雇用主を印刷します。全国の非営利ボードであり、シドニーとメルボルンをカバーする唯一の読み取り可能なボードです |
+| `qldjob` SmartJobs Queensland | クイーンズランド | オープン、キー不要 | 州政府のボードで、`in_position` を通じて検索します。公共部門の職種のみで、州全体で営業の求人は 1 件だけです |
+| `nzgovt` NZ Government Jobs | ニュージーランド | オープン、キー不要 | 公共部門のテーブルで、雇用主、都市、掲載日、締切日、および求人が記載している場合は NZD の給与帯が含まれます。`robots.txt` により検索パスが許可されます |
 
-アフリカはその表の中で別の行に分けられている。なぜなら、この大陸には58カ国に対応する4つのIndeedサイトが存在するからだ。2026年12月1日時点での調査では、ラゴスで28件の求人情報が見つかったが、その国の求人ボードには何も掲載されていなかった。ナイロビでは13件の求人情報が見つかったが、その国には求人ボード自体が存在しなかった。どちらのCSVファイルでも、各行に`MyJobMag`というプレースホルダーが含まれていた。
+アフリカにはこのテーブルに独自の行が必要でした。大陸には 58 か国に対して Indeed サイトが 4 つしかないためです。2026-12-01 に測定したところ、ラゴスのスウィープでは国ボードが何も返さなかったのに対しラゴスで 28 件の求人が見つかり、ナイロビのスウィープでは国にボードがまったくない中でナイロビで 13 件が見つかりました。どちらの CSV もすべての行に `MyJobMag` を含んでいました。
 
-21の求人ボードが6大陸をカバーしています。そのうち20のボードは2026年12月1日に求人情報を掲載し（`Sweepy/2.4`）、1つのボードは2026年12月2日に掲載しました（`nzgovt`）。
+24 のボードが 6 つの大陸をカバーしています。そのうち 23 は 2026-12-01 と 2026-12-02 に求人を返し、`eluta`、`alberta`、`bandana` は 2026-12-08 に応答しました。
 
-| 大陸 | 求人ボード |
+| 大陸 | ボード |
 |---|---|
-| 北米 | `jobbank`, `talentca` |
+| 北米 | `jobbank`, `talentca`, `eluta`, `alberta`, `bandana` |
 | 南アメリカ | `elempleo`, `empregos`、およびComputrabajoが対応する18カ国 |
 | ヨーロッパ | `ba`, `jobtech`, `reed` |
 | アジア | `mcf`, `bayt` |
@@ -543,22 +664,22 @@ sources:
 
 両方の読者がサイトにアクセスした後に測定された値です。各都市につき、1回の`sales associate`または`sales assistant`検索が行われました。
 
-| 都市名 | 求人情報の掲載数 | 都市内で | 公開日 |
+| 都市 | ボードからの求人 | 都市内 | 以前 |
 |---|---|---|---|
 | シドニー | Ethical Jobsから13件 | 9 | 0 |
 | メルボルン | Ethical Jobsから13件 | 3 | 0 |
 | ブリスベン | Ethical Jobsから13件 | 1 | 0 |
 | パース | Ethical Jobsから13件、Jobs WAから3件 | 2 | 3 |
 
-Ethical Jobs is where Australia's sales work actually sits on a readable board: charity retail. The Sydney rows are `Shop Assistant` postings from St Vincent de Paul across Brookvale, Surry Hills, Greystanes, Mosman, and North Parramatta, plus `Store Manager` at Caringbah and Glebe, `Inside Sales Representative` at Rydalmere, and a `Customer Service Sales Specialist` role in Parramatta. The site's index demands every word of a query: `sales associate` answered zero tiles while `sales` answered thirty. The board therefore declares `head_word: true`, and its alias list is what lets a `Shop Assistant` count as sales work.
+Ethical Jobsは、オーストラリアの販売職が実際に閲覧可能なボード上に並んでいる場所です。チャリティー小売です。シドニーの行は、Brookvale、Surry Hills、Greystanes、Mosman、North ParramattaにわたるSt Vincent de Paulの`Shop Assistant`求人に加え、CaringbahとGlebeの`Store Manager`、Rydalmereの`Inside Sales Representative`、そしてParramattaの`Customer Service Sales Specialist`の職種です。このサイトのインデックスはクエリのすべての単語を要求します。`sales associate`は0件のタイルしか返さなかった一方、`sales`は30件を返しました。したがって、このボードは`head_word: true`を宣言しており、そのエイリアスリストによって`Shop Assistant`が販売職としてカウントされるのです。
 
 民間の小売業界の採用情報は、SweepyではIndeed経由でのみ確認できます（無料アカウントを設定した場合に限りAdzunaでも確認可能）。また、クイーンズランド州の販売職に関する情報はEthical Jobsからのみ取得されます。
 
 ログでは、ブロックがオフの状態でもそのマーケットを「market」と呼んでいる：`Locale board MyCareersFuture serves SG; set sources.locale_boards.enabled: true to read it.`。まだ求人ボードが設置されていない国は一度そのように記録された後、処理を続ける。
 
-2026年12月1日時点で60の求人情報サイトが調査対象となりました（各大陸からそれぞれ10サイトずつ）。拒否された場合もそのサイトは調査対象に含まれました。
+60 のボードが 2026-12-01 に測定され、大陸ごとに 10 でした。ほとんどは除外されました。拒否もまた 1 つの答えだからです。
 
-| サイト名 | 国家 | 検索結果 |
+| ボード | 国 | 応答した内容 |
 |---|---|---|
 | SEEK、CareerOne | オーストラリア、ニュージーランド | `403` – 指定されたエージェントに送信されます。これはボットによる処理であり、ロボットのルールではありません。 |
 | 私はNSW、OCC Mundial、Catho、Pracuj.pl、CV-Library、TopCV、Monster、Snagajob、CareerBuilderで働いています。 | オーストラリア、メキシコ、ブラジル、ポーランド、イギリス、ベトナム、アメリカ合衆国 | `403` |
@@ -586,7 +707,7 @@ Adzunaは1つの無料キーで19カ国の情報にアクセスでき、アダ�
 
 ### <a name="reported-postings"></a>报告された求人情報
 
-Sweepyは報告されたすべての求人情報を記録し、次回のスキャン時には同じ求人情報は除外します。Sweepyは各プロフィールごとに情報を`~/.sweepy/history.db`に保存します。`SWEEPY_HISTORY_PATH`を設定すると、情報を別の場所に保存します。ウィザードの「Sweep Settings」画面ではオン/オフの切り替えや保持期間を設定できます。
+Sweepy は報告するすべての求人を記録し、次のスウィープで同じ求人をスキップします。Sweepy は記録を `~/.sweepy/history.db` に保存し、プロフィールごとにスコープされます。別の場所に保存するには `SWEEPY_HISTORY_PATH` を設定します。ウィザードの **Sweep Settings** 画面でオン・オフの切り替えと保持期間を設定できます。
 
 ```yaml
 history:
@@ -599,7 +720,7 @@ history:
 - **保持期間：** Sweepyは`retention_days`の条件を満たすまで求人情報を非表示にし、その後再び表示します。リアルタイムでの更新は最大で4日に1回です。
 - **マッチング：** デフォルトでは緩やかなマッチング基準を採用しています。Sweepyはトラッキングパラメーターやフラグメントを除去した後でURLを比較します。そのため、他の求人サイトで同じ求人情報が再投稿されても同じものとして扱われます。`match: url`を設定すると、URLが正規化されている必要があります。
 - **有効な求人情報のみがカウントされます。** URLが検証に合格した求人情報のみが履歴に記録されます。期限切れのリンクは非表示になりません。
-- MCPの呼び出し元にはデフォルトの処理が適用されます。`run_sweep`は`previously_seen_count`および`new_count`の情報を報告します。`include_seen=true`を使用すると過去の求人情報を確認でき、`clear_history`を使用するとそれらを忘却できます。`create_profile`は`history_config`の情報を受け入れます。
+- **MCP 呼び出し元も同じデフォルトを受け取ります。** `run_sweep` は `previously_seen_count` と `new_count` を報告します。以前の求人を確認するには `include_seen=true` を渡すか、`clear_history` を呼び出して忘れさせます。`create_profile` は `history_config` を受け付けます。
 
 ### <a name="shift-schedule-and-credential-filters"></a>シフト、スケジュール、認証情報のフィルター
 
@@ -614,17 +735,17 @@ search:
 ```
 
 - **シフトの名称は「postings」で使用されている用語と一致しています。** `first`、`1st`、`day`、`second`、`2nd`、`afternoon`、`swing`、`evening`、`third`、`3rd`、`night`、`overnight`、`graveyard`はそれぞれ1つのシフトを表します。`rotating`および`on-call`も同様に、求人情報がシフト名と組み合わされている場合にカウントされます（`rotating shifts`、`on-call rotation`）。
-- 「シフトとスケジュールは異なる質問に答える。」`shifts`は時間帯を決定し、`schedules`は従業員のコミットメント（勤務形態）を決定する（`full-time`、`part-time`、`weekend`、`seasonal`）。トークンは記入した場所に応じてそれぞれの軸上に配置されるため、「`full-time`」と記載された求人情報はシフトフィルターに引っかからない。
-- **無記載の求人情報は報告から除外されます。** シフト名が記載されていない求人情報は報告から除外されます。
-- `credentials_required`は、タイトルまたは本文にリストにあるいずれかのシフト名が含まれていれば情報を保持します。
-- 空の結果を返すフィルターは使用しないでください。Sweepyはすべての求人情報をログに記録します。
+- **シフトとスケジュールは異なる問いに答えます。** `shifts` は 1 日の時間帯を決定します。`schedules` はコミットメントを決定します: `full-time`、`part-time`、`weekend`、`seasonal`。トークンはどこに書いても独自の軸に配置されるため、`full-time` と記載された求人がシフトフィルターに引っかかることはありません。
+- **沈黙は求人を保持します。** シフトを指定しない求人はレポートに残ります。Sweepy が求人を除外するのは、リストにないシフトを指定した場合のみです。
+- **`credentials_required` は any-of です。** 求人は、タイトルまたは本文にリストされた用語の少なくとも 1 つを含む場合に保持されます。
+- **スウィープを空にしてしまうフィルターは取り消されます。** 自分のフィルターによって空のレポートを受け取ることはありません。Sweepy はガードをログに記録し、すべての求人を保持します。
 - **各フィルターによって削除されたデータの数は表示され続けます。** Sweepyは各フィルターがどのデータを削除したかを記録し、その情報をPDFにも同じ形式で含めます。また、そのデータは`skipped_sources`と`kind: filter`というプレースホルダー内に記録されます。
 
-2026年12月1日時点で、6つの公開情報源からの522件の求人情報を分析した結果、`shifts: [first, second]`により9件が除外されました。単一のフィルターでは82件が除外されました（そのうち82件が`full-time`のみを記載していました）。`credentials_excluded: [CDL]`は522件のうち何も除外しませんでした（これがリモートエンジニアリング関連の求人情報の通常の状態です）。
+6 つの公開フィードからの **522 件のライブ求人** で 2026-12-01 に測定しました: `shifts: [first, second]` は **9 件** を除外しました。同じフィルターの単一軸バージョンは **101 件** を除外しました。82 件の求人が `full-time` のみを記載していたためです。`credentials_excluded: [CDL]` は 522 件のうち 1 件も除外しませんでした。これはリモートエンジニアリングのフィードとしてあるべき姿です。
 
 ### <a name="channels-sweepy-leaves-to-you"></a>Sweepyが提供する情報源
 
-Indeed、ZipRecruiter、GovernmentJobs、Craigslistは自動的な情報取得を拒否しています。Sweepyはこれらのサイトのデータを直接取得しません。代わりに、ユーザーが入力したタイトル、所在地、半径に基づいて検索URLを生成し、スキャン後に「Search these yourself」というリンクをPDFに表示します。`run_sweep`には同じ求人情報リストが`handoff`として表示されます。
+Indeed、ZipRecruiter、GovernmentJobs、Snagajob、Craigslist は自動読み取りを拒否します。Sweepy はそれらと戦いません。人がたどり着く検索 URL をタイトル、場所、半径とともに構築し、スウィープ後に **Search these yourself** ブロックを印刷し、PDF でもクリック可能なリンクとして繰り返します。`run_sweep` は `handoff` の下で同じリストを返します。
 
 ```yaml
 report:
@@ -643,9 +764,9 @@ Indeedは所在地情報を含むため、所在地がZIPコードのみの場�
 5. 5. `engine/engines.py`内でその内容を説明してください。そうすることで、ウィザードがそれを表示し、インストールできるようになります。
 6. `engine/sweep_config.py`に設定ブロックを追加し、`engine/config.py`の`_ENGINE_PROMPTS`にプロンプトを追加してください。
 7. `requirements-engines.txt`にそのパッケージを追加し、pyprojectのエクストラにも含めてください。
-8. アダプターを単独でテストした後、スウィープ処理中にそれを有効にします。
+8. 8. アダプターを単独でテストしてから、スウィープ中にそれだけを有効にします。
 
-オーケストレーターが残りの処理を行います。名前に基づいて処理を割り当て、タイムアウトを適用します。返信されたデータはすべて正規化されます。
+オーケストレーターが残りを処理します。名前でディスパッチし、タイムアウトを適用します。返ってきたフレームはすべて正規化されます。
 
 ## <a name="sectors"></a>分野
 
@@ -658,7 +779,7 @@ sweepy --profile profiles/my_search.yaml --sector 53,43   # stack two
 sweepy --profile profiles/my_search.yaml --sector all     # the whole catalogue
 ```
 
-またはプロフィール内に：
+またはプロフィールで:
 
 ```yaml
 search:
@@ -670,29 +791,29 @@ search:
 
 | コード | セクター | カバレッジ |
 |---|---|---|
-| 11 | 管理職 | 高い |
-| 13 | ビジネスおよび財務運営 | 高度 |
-| 15 | コンピューターおよび数学 | 高校レベル |
-| 17 | アーキテクチャとエンジニアリング | メディア |
-| 19 | 生命科学、物理学、社会科学 | メディア |
-| 21 | コミュニティおよび社会サービス | メディア |
-| 23 | 法的 | 低 |
-| 25 | 教育指導および図書館 | 中規模 |
-| 27 | アート、デザイン、エンターテイメント、スポーツ、メディア | 高 |
-| 29 | ヘルスケア従事者および技術者 | 高 |
-| 31 | ヘルスケアサポート | 高 |
-| 33 | 保護サービス | メディア |
-| 35 | 食品の調理および提供に関連する | 高 |
-| 37 | 建物および敷地の清掃・メンテナンス | 中規模 |
-| 39 | パーソナルケアおよびサービス | 中規模 |
-| 41 | 営業および関連業務 | 高 |
-| 43 | オフィスおよび管理サポート | 高 |
-| 45 | 農業、漁業、林業 | 低 |
-| 47 | 建設および採掘業 | 低 |
-| 49 | インストール、メンテナンス、および修理 | 中級 |
-| 51 | プロダクション | メディア |
-| 53 | 交通および物資の輸送 | 高 |
-| 55 | 軍事専用 | 低 |
+| 11 | マネジメント | 高 |
+| 13 | ビジネスおよび財務業務 | 高 |
+| 15 | コンピュータおよび数学 | 高 |
+| 17 | 建築および工学 | 中 |
+| 19 | 生命・物理・社会科学 | 中 |
+| 21 | 地域・社会サービス | 中 |
+| 23 | 法務 | 低 |
+| 25 | 教育指導および図書館 | 中 |
+| 27 | 芸術・デザイン・エンターテインメント・スポーツ・メディア | 高 |
+| 29 | 医療従事者および技術職 | 高 |
+| 31 | 医療サポート | 高 |
+| 33 | 保安サービス | 中 |
+| 35 | 食品調理および給仕関連 | 高 |
+| 37 | 建物および敷地の清掃・保守 | 中 |
+| 39 | パーソナルケアおよびサービス | 中 |
+| 41 | 営業および関連職 | 高 |
+| 43 | 事務および管理サポート | 高 |
+| 45 | 農業・漁業・林業 | 低 |
+| 47 | 建設および採掘 | 低 |
+| 49 | 設置・保守・修理 | 中 |
+| 51 | 生産 | 中 |
+| 53 | 運輸および資材移動 | 高 |
+| 55 | 軍事事項 | 低 |
 
 **2つのリスト、1つの料金。** 各セクターには、検索対象となる職種の短いリストと、求人情報のみを認識する長いリストがあります。セクター53では7件のクエリが送信され、37件の職種名が認識されます。全体のカタログでは190件のクエリが送信され、1,005件の職種名が認識されます。料金は各職種名・各地域ごとに1回のクエリごとにかかるため、`search.max_queries`によりデフォルトで12件までに制限されています。
 
@@ -712,9 +833,9 @@ python tools/make_sector_profile.py --sector 29 --name "Healthcare" \
   --out profiles/healthcare.yaml --verify
 ```
 
-その機能について、順を追って説明します：
+動作の順序は次のとおりです。
 
-1. 1. 検索用のタイトル、認識された別名、除外条件、認証情報、およびシフト情報をセクターファイルから読み取る。
+1. 1. セクターファイルから検索タイトル、認識される別名、除外項目、資格情報、シフトを読み取ります。
 2. 2. 各`--companies`という名前を公開されているATS（Application Tracking System）のエンドポイントに対して並行して照会し、少なくとも1件の求人情報が返される求人ボードのみを保持する。求人ボードがない企業は「miss」として処理され、結果には含まれない。
 3. `--workday`で既に検証済みの求人ボードを`tools/probe_workday.py`で受け入れ、`tenant.wdN/Site`に該当しない行は拒否する。
 4. 4. `profiles/warehouse_ops.yaml`の形式に従ってコメント付きのプロフィールを記述する。セクター検索用のブロック、資格情報（`must_have_skills`）、認証済みの求人ボードの一覧などを含む。認証されていない求人ボードは除外し、不要なリクエストが発生しないようにする。
@@ -731,9 +852,9 @@ SweepyはAntigravityデスクトップアプリ内で動作し、その機能は
 
 Antigravityは設定ファイルを作成し、そのスキル関連のファイルをユーザーのマシンに追加します。
 
-**手動で設定します。** 以下の手順に従ってください。
+**手動で設定します。** 次の手順を順番に実行してください。
 
-1. **MCPサーバーを追加する。** [設定]（歯車アイコン）を開き、[MCPサーバー]を選択して、`sweepy`という名前のサーバーを追加してください。 コマンドを「`python`」に、引数を「`["<PATH_TO_SWEEPY>/server.py"]`」に設定してください。
+1. 1. **MCP サーバーを追加します。** **設定**（歯車アイコン）> **MCP サーバー**を開き、`sweepy` という名前のサーバーを追加します。コマンドを `python` に、引数を `["<PATH_TO_SWEEPY>/server.py"]` に設定します。
 2. **スキルのインストール方法。** Windowsでは「skills」フォルダー（`%USERPROFILE%\.gemini\config\skills`）、macOSでは「skills」フォルダー（`~/.gemini/config/skills`）を開きます。`skills/sweepy`から`sweepy`フォルダーをそのディレクトリにコピーした後、Antigravityを再起動してください。
 3. 3. **検索を実行します。** チャットに「`/sweepy`」と入力してください。平易な言葉で依頼する場合は、次のように送信してください：「`C:/path/to/resume.pdf`にある私の履歴書からプロフィールを作成し、リモート技術ライターの職種に対する最初の検索を実行してください。」
 
@@ -776,68 +897,68 @@ portfolio:
   pieces_per_card: 3
 ```
 
-Sweepyはオンラインのポートフォリオから見出しやリンクを取得します。ページがリクエストをブロックした場合、カードにはリンクのみが表示され、コンテンツの一覧は表示されません。PDF形式のカードではポートフォリオ本体とその構成要素が表示されます。CSVおよびJSON形式のデータでは`portfolio_url`、`portfolio_pieces`、`portfolio_highlight`が追加されます。
+Sweepy はオンラインのポートフォリオを取得して、その見出しとリンクを読み取ります。ページがリクエストをブロックすると、カードはリンクを保持し、作品リストをスキップします。PDF カードはポートフォリオとその作品を表示します。CSV および JSON エクスポートは `portfolio_url`、`portfolio_pieces`、`portfolio_highlight` を追加します。
 
-保存されたプロフィールにポートフォリオを添付するには、MCPから`set_portfolio`を呼び出すか、ウィザードのポートフォリオ設定手順に従ってください。ヘッドレス（headless）環境では`--portfolio`および`--portfolio-track`も使用可能です。
+保存済みのプロフィールにポートフォリオを添付するには、MCP から `set_portfolio` を呼び出すか、ウィザードのポートフォリオ手順に回答します。ヘッドレス設定では `--portfolio` と `--portfolio-track` を受け付けます。
 
-`render_report`は、クロージング戦略を定義するための引数として`playbook`を受け取ります。文章は平易な表現で書かれています。特殊な記号（アンパサンド「&」など）は省略され、改行は通常の改行文字に変換されます。`**bold**`は太字テキストとして表示され、角度括弧「⟦/⟧」も通常のテキストに変換されます。Sweepyはプレイブックをセッションデータと共に保存し、後での再表示時には生成された新しいプレイブックではなく、保存されていたプレイブックが再利用されます。新しい処理を開始すると、保存されていたプレイブックは削除されます。
+`render_report` は締めくくりの戦略ボックスに `playbook` 引数を取ります。プレーンな文章で記述してください。Sweepy はアンパサンドをエスケープし、改行を改行タグに変換します。`**bold**` は太字テキストとしてレンダリングされ、山かっこはプレーンテキストになります。Sweepy はプレイブックをセッションとともに保存し、後のレンダリングでは生成されたものではなくそれを再利用します。新しいスウィープを開始するとクリアされます。
 
-In `agent` mode, `render_report` refuses to build a mixed report. It returns an error listing the unassessed job ids. The assistant reads that list and submits judgments for the missing ids. Profiles that want keyword-only reports set `report.assessment: "keyword"`. A command-line run also reports keyword overlap, since no agent supplies judgments. Set `SWEEPY_REQUIRE_JUDGMENTS=1` when the gate must apply to every profile and to `export_report` as well.
+`agent` モードでは、`render_report` は混在したレポートの構築を拒否します。未評価の求人 ID を列挙したエラーを返します。アシスタントはそのリストを読み取り、不足している ID の判定を送信します。キーワードのみのレポートを希望するプロフィールは `report.assessment: "keyword"` を設定します。コマンドライン実行でもキーワードの重複が報告されます。エージェントが判定を提供しないためです。ゲートをすべてのプロフィールと `export_report` にも適用する必要がある場合は `SWEEPY_REQUIRE_JUDGMENTS=1` を設定してください。
 
-ライブスウィープ処理は1分以上にわたって実行される。MCPサーバーはこの処理をバックグラウンドで実行する。`run_sweep`は最大45秒待機した後、`sweep_status: "running"`と`job_id`を返す。その後、`get_sweep_status`を繰り返し実行し、`completed`が報告されるまで待つ。クライアントが切断してもスウィープ処理は継続される。ツールのタイムアウト設定が短いホストに対しては、待機時間を短縮するために`SWEEPY_MCP_WAIT_SECONDS`を設定する。
+ライブスウィープは求人ボードを 1 分以上スクレイピングします。MCP サーバーはそれをバックグラウンドで実行します。`run_sweep` は最大 45 秒待機し、その後 `job_id` を伴う `sweep_status: "running"` を返します。`completed` を報告するまで `get_sweep_status` をポーリングしてください。クライアントが切断してもスウィープは実行を続けます。ツールのタイムアウトがより厳しいホストでは、待機時間を短縮するために `SWEEPY_MCP_WAIT_SECONDS` を設定してください。
 
-- MCPが作成したプロフィールには、組み込まれたエンジンに加えて、デフォルトの設定チェックを通過したオプションのエンジンも使用されます。
-- エンジンを明示的に選択するには`sources_config`を使用してください。
-- OpenRolesでは、各企業ごとにスラグ（slug）が必要です。
+- MCP で作成されたプロフィールは、組み込みエンジンに加え、デフォルトの構成チェックに合格したインストール済みのオプションエンジンを使用します。
+- エンジンを明示的に選択するには `sources_config` を指定してください。
+- OpenRoles では各企業のスラッグが必要です。
 
-アシスタントは結果を確認し、検索ツールを使って不足している情報を補うことができます。スキップされた情報源や求人情報を雇用主の公式サイトと照合し、確認済みでない求人情報には「未確認」とラベルを付けるべきです。完全なカバレッジを確認できない場合はその旨を明記する必要があります。
+アシスタントは検索ツールで結果を検証し、不足を補うことができます。スキップされたソースと求人を雇用主のキャリアページと照合する必要があります。検証済みの漏れを追加し、アクセスできない求人は未検証としてラベル付けする必要があります。完全なカバレッジを確認できない場合は開示しなければなりません。
 
-設定手順については[MCPの統合方法](https://pvega62.github.io/software/ja/docs/sweepy/reference/mcp-integration)を参照してください。
+セットアップ手順については [MCP 統合](https://pvega62.github.io/software/ja/docs/sweepy/reference/mcp-integration) をお読みください。
 
-MCPのすべてのツールは、読み取り専用のデータを提供します。これらのデータは破壊的な処理を伴わず、再実行しても同じ結果になります。
+すべての MCP ツールは読み取り専用、破壊的、冪等、オープンワールドのヒントを公開します。互換性のあるホストはツールを呼び出す前にそれらのヒントを読み取ります。
 
-## <a name="before-you-upload-your-resume"></a>レジュメをアップロードする前に
+## <a name="before-you-upload-your-resume"></a>履歴書をアップロードする前に
 
-レジュメのレイアウトによってSweepyが読み取れるテキスト量が変わります。2列構成やテーブル、スキャンされたページはエンジンの読み取りを妨げ、スコアが下がる原因となります。1列分のクリーンなテキストの方が信頼性が高く、採用管理システムも同じように処理します。
+レイアウトによって Sweepy が読み取れるテキスト量が決まります。2 段組のデザイン、表、スキャンしたページはエンジンが読み取るテキストを乱し、スコアを下げます。実際のテキストによるきれいな 1 段組が最も確実に抽出でき、応募者追跡システムも同じように読み取ります。
 
-初回のスキャン前に[レジュメの書式設定のヒント](https://pvega62.github.io/software/ja/docs/sweepy/guides/resume-tips)を確認してください。
+最初のスウィープの前に [履歴書フォーマットのヒント](https://pvega62.github.io/software/ja/docs/sweepy/guides/resume-tips) をお読みください。
 
 ## <a name="documentation"></a>ドキュメント
 
 ### <a name="getting-started"></a>はじめに
 
-- [はじめに](https://pvega62.github.io/software/ja/docs/sweepy/intro)
+- [概要](https://pvega62.github.io/software/ja/docs/sweepy/intro)
 - [インストール](https://pvega62.github.io/software/ja/docs/sweepy/installation)
-- [設定](https://pvega62.github.io/software/ja/docs/sweepy/setup)
-- [初回のスキャンの実行](https://pvega62.github.io/software/ja/docs/sweepy/first-sweep)
+- [構成](https://pvega62.github.io/software/ja/docs/sweepy/setup)
+- [最初のスウィープの実行](https://pvega62.github.io/software/ja/docs/sweepy/first-sweep)
 - [結果の理解](https://pvega62.github.io/software/ja/docs/sweepy/understanding-results)
 - [ロケールに関する注意事項](https://pvega62.github.io/software/ja/docs/sweepy/locale-caveats)
 
-### <a name="resumes-and-match-scores"></a>レジュメとマッチングスコア
+### <a name="resumes-and-match-scores"></a>履歴書とマッチスコア
 
-- [レジュメの書式設定のヒント](https://pvega62.github.io/software/ja/docs/sweepy/guides/resume-tips)
-- [スコアの計算方法と制限](https://pvega62.github.io/software/ja/docs/sweepy/guides/scoring-and-limits)
+- [履歴書フォーマットのヒント](https://pvega62.github.io/software/ja/docs/sweepy/guides/resume-tips)
+- [スコアリングと制限](https://pvega62.github.io/software/ja/docs/sweepy/guides/scoring-and-limits)
 
-### <a name="command-and-configuration-reference"></a>コマンドと設定の参考情報
+### <a name="command-and-configuration-reference"></a>コマンドと構成のリファレンス
 
 - [コマンドとフラグ](https://pvega62.github.io/software/ja/docs/sweepy/reference/cli-reference)
-- [設定の参考情報](https://pvega62.github.io/software/ja/docs/sweepy/reference/configuration-reference)
-- [求人情報のソースとプラットフォーム](https://pvega62.github.io/software/ja/docs/sweepy/reference/sources-and-platforms)
-- [業界](https://pvega62.github.io/software/ja/docs/sweepy/reference/sectors)
-- [MCP統合](https://pvega62.github.io/software/ja/docs/sweepy/reference/mcp-integration)
-- [MCPツールリファレンス](https://pvega62.github.io/software/ja/docs/sweepy/reference/mcp-tool-reference)
-- [デベロッパーリファレンス](https://pvega62.github.io/software/ja/docs/sweepy/reference/developer-reference)
+- [構成リファレンス](https://pvega62.github.io/software/ja/docs/sweepy/reference/configuration-reference)
+- [求人ソースとプラットフォーム](https://pvega62.github.io/software/ja/docs/sweepy/reference/sources-and-platforms)
+- [セクター](https://pvega62.github.io/software/ja/docs/sweepy/reference/sectors)
+- [MCP 統合](https://pvega62.github.io/software/ja/docs/sweepy/reference/mcp-integration)
+- [MCP ツールリファレンス](https://pvega62.github.io/software/ja/docs/sweepy/reference/mcp-tool-reference)
+- [開発者リファレンス](https://pvega62.github.io/software/ja/docs/sweepy/reference/developer-reference)
 
-## <a name="legal-and-responsible-use"></a>法的および責任ある利用方法
+## <a name="legal-and-responsible-use"></a>法的および責任ある使用
 
-Sweepyは公開されている求人サイトや求人ボードのAPIをスクレイピングします。スクレイピングにより、一部のプラットフォームの利用規約に違反する可能性があります。このツールを使用する前に、各プラットフォームの利用規約を確認してください。
+Sweepyは公開求人ボードと求人ボードAPIをスクレイピングします。スクレイピングは一部のプラットフォームの利用規約に違反する可能性があります。ツールに依存する前に、それらの規約を確認してください。
 
-- **個人の求職活動**にのみ使用してください。大量収集や再配布には使用しないでください。
-- レート制限を遵守してください。Sweepyはユーザーエージェントを丁寧に設定し、リクエスト間に短い遅延を挿入します。[`SWEEPY_SOURCE_DELAY`]環境変数を使用することで、この遅延時間を調整できます。
-- Sweepyは法的なアドバイスを提供しません。
+- **個人的な求職**に使用してください。一括収集や再配布には使用しないでください。
+- レート制限を尊重してください。Sweepyは礼儀正しいUser-Agentとリクエスト間の短い遅延を送信します。`SWEEPY_SOURCE_DELAY`環境変数で遅延を増やせます。
+- Sweepyは法的助言を提供しません。
 
-スクレイピング処理では[`python-jobspy`](https://github.com/Bunsly/JobSpy)および[`hirehunt`](https://pypi.org/project/hirehunt/)、[`openroles`](https://pypi.org/project/openroles/)、[`jobdrop`](https://pypi.org/project/jobdrop/)が必要です。各プロジェクトはそれぞれ独自の利用注意事項を公開しています。Google Jobs、LinkedIn、Indeed、Glassdoorのスクレイピングは、これらのプラットフォームの利用規約に違反する可能性があります。有料プロキシや管理型サービスを介してリクエストを送信しても、プラットフォームが許可しているかどうかには関係ありません。
+スクレイピングは[`python-jobspy`](https://github.com/Bunsly/JobSpy)を通じて実行され、インストールした場合は[`hirehunt`](https://pypi.org/project/hirehunt/)、[`openroles`](https://pypi.org/project/openroles/)、[`jobdrop`](https://pypi.org/project/jobdrop/)も通じて実行されます。各プロジェクトは独自の使用上の注意を公開しています。Google Jobs、LinkedIn、Indeed、Glassdoorのスクレイピングは、それらのプラットフォームの利用規約に違反する可能性があります。有料プロキシやマネージドアクターを経由したリクエストは、送信者を変えるだけで、プラットフォームがそれを許可するかどうかは変わりません。
 
 ## <a name="license"></a>ライセンス
 
-Sweepyは[MITライセンス](../LICENSE)の下で配布されています。
+Sweepyは[MIT License](../LICENSE)の下でリリースされています。

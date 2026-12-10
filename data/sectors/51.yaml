@@ -65,6 +65,8 @@ aliases:
 
 # Local titles. A British factory advertises a "production operative" and a
 # "machine operative", and a fabricator welds.
+# Canadian wording. A Canadian plant advertises "general labourers" and
+# "production operators" for the roles this group calls production workers.
 locales:
   en-GB:
     search:
@@ -75,6 +77,10 @@ locales:
       "welder": [fabricator, welder fabricator]
       "cnc machinist": [cnc setter operator, cnc programmer]
       "quality inspector": [quality control inspector]
+
+  en-CA:
+    match:
+      "production worker": [general labourer, production operator]
 
 exclude_titles:
   - software engineer

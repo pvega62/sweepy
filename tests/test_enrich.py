@@ -270,7 +270,12 @@ def test_export_fills_every_column_from_a_scored_job(tmp_path):
     export_to_csv(enrich_jobs([job], profile), str(path), tracking=True)
     with path.open(newline="", encoding="utf-8") as handle:
         row = next(csv.DictReader(handle))
-    assert [col for col in EXPORT_COLUMNS if not str(row[col]).strip()] == []
+    # The conversion columns stay empty until a target currency resolves, so this
+    # job — priced in EUR with no country on the profile — fills every other column.
+    from engine.currency import ANNOTATION_FIELDS
+
+    unfilled = [col for col in EXPORT_COLUMNS if not str(row[col]).strip()]
+    assert [col for col in unfilled if col not in ANNOTATION_FIELDS] == []
     assert row["key_matches"] == "python, docs"
     assert row["match_score"] == "87"
     assert row["portfolio_pieces"] == "API Playbook"

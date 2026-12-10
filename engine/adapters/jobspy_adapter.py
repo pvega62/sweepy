@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import threading
 import time
 
 import pandas as pd
@@ -163,6 +164,16 @@ class JobSpyAdapter(ScraperAdapter):
     default_concurrency = 4
     expensive_boards = frozenset({"linkedin", "indeed", "glassdoor"})
 
+    def __init__(self) -> None:
+        super().__init__()
+        # A board that refuses twice in a row will refuse the rest of the run.
+        # Measured 2026-12-08: LinkedIn refused all twelve titles, so each sweep
+        # paid a retry, an eight-second sleep, and an INFO line per title for
+        # nothing.
+        self._refusals: dict = {}
+        self._dropped: set = set()
+        self._streak_lock = threading.Lock()
+
     def preflight(self, config: dict) -> dict:
         cfg = super().preflight(config)
         cfg.setdefault("sites", list(DEFAULT_JOBSPY_SITES))
@@ -185,6 +196,12 @@ class JobSpyAdapter(ScraperAdapter):
 
         cfg = self.preflight(config)
         sites = list(query.get("sites") or cfg["sites"])
+        # A board that already refused twice this run is not asked again, which
+        # stops a sweep paying a retry and an eight-second sleep per title.
+        sites = [site for site in sites if site not in self._dropped]
+        if not sites:
+            log.debug("jobspy: every requested board was refused earlier in this run")
+            return pd.DataFrame()
         fetch_descriptions = bool(cfg.get("fetch_descriptions", True))
         proxies = self.split_proxies(cfg.get("proxies"))
 
@@ -237,7 +254,9 @@ class JobSpyAdapter(ScraperAdapter):
             while attempt < retries and _rate_limited(handler.records):
                 attempt += 1
                 wait = max(1.0, backoff) * random.uniform(0.8, 1.2)
-                log.info(
+                # One refusal is worth a retry; the console says so once, at
+                # DEBUG, because a recovered retry is not news.
+                log.debug(
                     "%s answered 429 for %r; retrying in %.0fs.",
                     _rate_limited_boards(handler.records),
                     kwargs.get("search_term", ""),
@@ -250,6 +269,8 @@ class JobSpyAdapter(ScraperAdapter):
         finally:
             for target in targets:
                 target.removeHandler(handler)
+
+        self._track_refusals(sites, handler.records)
 
         if len(frames) > 1:
             # Drop a column that is empty in one attempt before concat: pandas
@@ -267,6 +288,45 @@ class JobSpyAdapter(ScraperAdapter):
         """One call to JobSpy, with the failure log reset for that attempt."""
         handler.records = []
         return scrape_jobs(**supported_kwargs(scrape_jobs, kwargs))
+
+    def _track_refusals(self, sites: list, records: list) -> None:
+        """Drop a board that has refused twice in this run.
+
+        The second refusal is the signal: a board that says no twice in a row is
+        not going to answer the remaining titles, and asking anyway costs a
+        retry, an eight-second sleep, and a console line each time.
+        """
+        refused = {
+            str(board).strip().lower()
+            for board, message in records
+            if "429" in str(message)
+        }
+        if not refused:
+            for site in sites:
+                self._refusals.pop(site, None)
+            return
+
+        threshold = 2
+        newly_dropped = []
+        with self._streak_lock:
+            for site in sites:
+                key = str(site).strip().lower()
+                label = _BOARD_LABELS.get(site, site)
+                hit = key in refused or label.lower() in refused
+                if not hit:
+                    self._refusals.pop(site, None)
+                    continue
+                count = self._refusals.get(site, 0) + 1
+                self._refusals[site] = count
+                if count >= threshold and site not in self._dropped:
+                    self._dropped.add(site)
+                    newly_dropped.append(site)
+
+        for site in newly_dropped:
+            log.debug("jobspy: dropping %s after %d refusals this run", site, threshold)
+            self.record_issue(
+                site, f"rate limited (429), dropped for this sweep after {threshold} refusals"
+            )
 
     def _pace(self, cfg: dict) -> None:
         """Space out calls so one IP does not burst every title back to back."""

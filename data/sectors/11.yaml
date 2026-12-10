@@ -60,6 +60,13 @@ aliases:
     - plant superintendent
     - factory manager
 
+# Canadian wording. A Canadian operations posting says "operations supervisor"
+# where the American one says "operations manager".
+locales:
+  en-CA:
+    search:
+      "operations manager": [operations supervisor]
+
 exclude_titles:
   - software engineer
   - registered nurse
