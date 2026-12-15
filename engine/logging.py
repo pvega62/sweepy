@@ -30,16 +30,21 @@ def sync_third_party_console_handlers(mode: Optional[str] = None) -> None:
 
     Those libraries attach their own ``StreamHandler(<stderr>)`` with
     ``propagate=False``, so changing ``sweepy``'s logger never quieted them.
-    Custom non-stream handlers (used to detect 429 refusals) are left untouched.
+    Custom non-stream handlers (used to detect 429 refusals) are left untouched,
+    and so are handlers shared with the root logger (such as pytest's capture
+    handler).
     """
     active = mode or _CONSOLE_MODE
     target_level = logging.INFO if active == "verbose" else _SUPPRESSED_LEVEL
+    root_handler_ids = {id(handler) for handler in logging.root.handlers}
     for name, logger in list(logging.root.manager.loggerDict.items()):
         if not isinstance(logger, logging.Logger):
             continue
         if not name.startswith(_THIRD_PARTY_PREFIXES):
             continue
         for handler in logger.handlers:
+            if id(handler) in root_handler_ids:
+                continue
             if isinstance(handler, logging.StreamHandler) and not isinstance(
                 handler, logging.FileHandler
             ):

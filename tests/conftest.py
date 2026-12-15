@@ -17,6 +17,7 @@ def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setenv("SWEEPY_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setenv("SWEEPY_RESOLVE_CACHE_DIR", str(tmp_path / "resolve-cache"))
 
+    import engine.board_health as board_health
     import engine.config as config
     import engine.harvest as harvest
     import engine.sources as sources
@@ -25,6 +26,7 @@ def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setattr(
         config, "_LAST_PROFILE_FILE", str(tmp_path / "profiles" / ".last_profile")
     )
+    monkeypatch.setattr(board_health, "DEFAULT_DATA_DIR", tmp_path / "board-health")
     monkeypatch.setattr(harvest, "DEFAULT_DATA_DIR", tmp_path / "sources")
     monkeypatch.setattr(sources, "HARVESTED_DIR", str(tmp_path / "sources"))
     monkeypatch.setattr(resolve_boards, "DEFAULT_CACHE_DIR", tmp_path / "resolve-cache")

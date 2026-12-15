@@ -39,6 +39,29 @@ def test_get_log_file_defaults_to_logs_dir():
     assert re.fullmatch(r"sweepy_\d{8}_\d{6}_\d{6}\.log", os.path.basename(path))
 
 
+def test_sync_silences_package_stream_handler_but_not_root_capture():
+    from engine.logging import sync_third_party_console_handlers
+
+    root = logging.getLogger()
+    capture = logging.StreamHandler()
+    capture.setLevel(logging.NOTSET)
+    unique = logging.StreamHandler()
+    unique.setLevel(logging.INFO)
+    root.addHandler(capture)
+    board = logging.getLogger("JobSpy:SharedBoard")
+    board.addHandler(capture)
+    board.addHandler(unique)
+    try:
+        sync_third_party_console_handlers("grouped")
+
+        assert capture.level == logging.NOTSET
+        assert unique.level > logging.CRITICAL
+    finally:
+        board.removeHandler(capture)
+        board.removeHandler(unique)
+        root.removeHandler(capture)
+
+
 def test_enable_debug_logging_writes_and_reads(tmp_path):
     try:
         log_file = enable_debug_logging(str(tmp_path))

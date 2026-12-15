@@ -123,3 +123,4 @@ workrise  # 404 Client Error: Not Found for url: https://boards-api.greenhouse.i
 xai  # 404 Client Error: Not Found for url: https://boards-api.greenhouse.io/v1/boards/xai/jobs 2026-12-12
 zapier  # 404 Client Error: Not Found for url: https://boards-api.greenhouse.io/v1/boards/zapier/jobs 2026-12-12
 zendesk  # 404 Client Error: Not Found for url: https://boards-api.greenhouse.io/v1/boards/zendesk/jobs 2026-12-12
+60decibelsinc  # 404 Client Error: Not Found for url: https://boards-api.greenhouse.io/v1/boards/60decibelsinc/jobs 2026-12-15

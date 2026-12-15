@@ -2,25 +2,29 @@
 
 Sweepy records every change in this file. It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) for the format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for the version numbers.
 
-## [4.3] - 2026-12-11
+## [4.3] - 2026-12-15
 
 ### Added
-- **Board routing and top-up escalation (`engine/routing.py`).** When `sources.routing.enabled` is true, `partition()` assigns each shared board between `jobspy` and `jobdrop` so neither engine sends duplicate queries to the same host. `top_up_plan()` and `top_up_board()` ask the sibling engine (capped at 3 titles and 30 s per title) only when the owner returns zero rows or hits HTTP `429`, and skip siblings that already hit `429` on that board in the same sweep.
-- **Learned routing yields (`engine/board_health.py`).** `record_board_yields()` and `load_board_yields()` track per-board `rows / titles` history in `data/sources/routing_yields.json` (5-run window, 7-day TTL). `learned_owners()` shifts ownership when a challenger beats the current owner by at least 1.25×.
-- **Request-level HTTP 429 counter (`engine/adapters/base.py`, `jobspy_adapter.py`, `jobdrop_adapter.py`, `discovery.py`).** Adapters count per-attempt `429` refusals (including retries and `Jobdrop:<Board>` logs) and surface `refusals` in `run_sweep_pipeline()` and the MCP `run_sweep` / `get_sweep_status` payloads.
+- **Board routing and top-up escalation (`engine/routing.py`).** When `sources.routing.enabled` is true, `partition()` assigns each shared board to one owner between `jobspy` and `jobdrop`, so neither engine sends duplicate queries to the same host. `top_up_plan()` and `top_up_board()` ask the sibling engine when the owner returns zero rows or hits HTTP `429`, even if the owner returned partial rows. Each top-up caps at 3 titles and 30 seconds per title, and skips siblings that already hit `429` on that board in the same sweep.
+- **Learned routing yields (`engine/board_health.py`, `engine/routing.py`).** `record_board_yields()` and `load_board_yields()` track per-board `rows / titles` history in `data/sources/routing_yields.json` (5-run window, 7-day TTL). `learned_owners()` shifts ownership to a sibling when its yield beats the current owner by at least 1.25×, and sweeps write new observations after each routed run.
+- **Backfill wall-clock budget and retries (`engine/backfill.py`, `swee.py`).** `backfill_descriptions()` accepts `budget_seconds` and stops starting new fetches at the deadline. `swee.py` defaults `search.backfill_budget_seconds` to 45 seconds and attempts every missing-body card unless `search.backfill_limit` is set. Failed body fetches retry HTTP `429`, `500`, `502`, `503`, and `504` up to 3 attempts with exponential backoff, honoring `Retry-After` up to 5 seconds. Measured on 2026-12-08: Built In answered `429` to 23 of 40 body fetches.
+- **Schema.org `JobPosting` extraction (`engine/backfill.py`).** `_jobposting_body()` reads the `JobPosting` JSON-LD description, including Built In's escaped `application/ld&#x2B;json` script type. The reader accepts the structured body when it holds at least 1,000 characters or at least 50% of the page text. Measured on a Built In posting: 7,612 characters of posting text against 11,031 characters for the full page.
+- **Market-gated aggregator boards (`engine/countries.py`).** `BOARD_MARKETS` maps `bayt` to 9 Gulf markets, `naukri` to India, and `bdjobs` to Bangladesh. `board_serves()` and `market_label()` gate those boards in `jobspy` and `jobdrop` discovery, log the served markets on a skip, and leave all boards in place when the search country is unknown. Measured on a New York search: `bayt` returned 20 rows, `naukri` 17, and `bdjobs` 3, and the location filter dropped all 40.
+- **Request-level HTTP 429 counter (`engine/adapters/base.py`, `jobspy_adapter.py`, `jobdrop_adapter.py`, `discovery.py`).** Adapters count per-attempt `429` refusals, including retries and `Jobdrop:<Board>` logs, and surface `refusals` in `run_sweep_pipeline()` and the MCP `run_sweep` and `get_sweep_status` payloads.
 
 ### Changed
-- **Region-matched aggregator boards (`engine/countries.py`, `engine/discovery.py`).** `_sites_for_country()` and `_filter_engine_sites()` drop boards that do not serve the search country before the title loop starts (measured on a New York sweep: 228 → 168 board asks before routing, 132 after routing).
-- **Greenhouse listing-first reads (`engine/sources/greenhouse.py`, `engine/discovery.py`).** `fetch_greenhouse_board()` drops `content=true` from the listing request and fetches individual posting bodies only for matching titles (measured on three live boards: 7.66 MB → 0.57 MB, 13.4× fewer bytes, same kept roles). Broad mode skips slugs recorded in `data/sources/greenhouse_dead.txt` and records new `404`s under a thread lock.
+- **Region-matched aggregator boards (`engine/countries.py`, `engine/discovery.py`).** `_sites_for_country()` and `_filter_engine_sites()` drop boards that do not serve the search country before the title loop starts. Measured on a New York sweep: 228 → 168 board asks before routing, 132 after routing.
+- **Greenhouse listing-first reads (`engine/sources/greenhouse.py`, `engine/discovery.py`).** `fetch_greenhouse_board()` drops `content=true` from the listing request and fetches individual posting bodies only for matching titles. A failed detail fetch keeps the listing row with an empty body instead of dropping the role. Broad mode calls `drop_known_dead()` to skip slugs recorded in `data/sources/greenhouse_dead.txt` for 7 days and records new `404`/`410` responses under a thread lock; `--recheck-boards` bypasses the registry. Measured on three live boards: 7.66 MB → 0.57 MB (13.4× fewer bytes, same kept roles), and on 18 boards: 41.47 MB → 3.48 MB with 7 detail requests.
 - **Enrichment inversion and single résumé parse (`engine/scorer.py`, `swee.py`).** `swee.py` disables `jobspy.fetch_descriptions` when parallel backfill runs, parses résumé signals once via `resume_signals()`, and re-scores only the cards that gained a body (measured on 166 postings: 3.87 s → 2.33 s, 1.54 s saved).
-- **MCP defaults (`server.py`).** `_default_mcp_sources_config()` enables `sources.routing.enabled: true` on new profiles, `orchestrator_config` accepts `parallel_engines` and `engine_stagger_seconds`, and `_sweep_payload()` / `_engine_plan_payload()` expose `routing` and `refusals`.
-- **Profiles and documentation.** Cleaned up `profiles/*.yaml`, `docusaurus/docs/sweepy/setup.mdx`, and `README.md` to match routing, `fetch_descriptions: false` with backfill, and listing-first Greenhouse reads.
+- **Console filters (`engine/logging.py`, `swee.py`).** `sync_third_party_console_handlers()` silences JobSpy and JobDrop stderr stream handlers unless console mode is `verbose`, while leaving custom handlers intact. `_CalmConsoleFilter` drops `WARNING` and `ERROR` records in `quiet` mode and `ERROR` records in `grouped` mode; the debug log stays at `DEBUG`. `--quiet` and `--verbose-sources` write the selected `log.console` mode into runtime profile overrides.
+- **MCP defaults and payloads (`server.py`).** `_default_mcp_sources_config()` enables `sources.routing.enabled: true` on new profiles, `orchestrator_config` validates `parallel_engines` as a boolean and `engine_stagger_seconds` as a non-negative number, and `run_sweep_pipeline()`, `_sweep_payload()`, and `_engine_plan_payload()` expose `routing` and `refusals`. `configure_engines` returns `routing` beside the existing plan fields.
+- **Profiles and documentation.** Cleaned up `profiles/*.yaml`, `docusaurus/docs/sweepy/` pages, and `README.md` to match routing, `fetch_descriptions: false` with backfill, region-gated boards, and listing-first Greenhouse reads. Added `tests/test_routing.py`, `tests/test_greenhouse_listing.py`, and `tests/test_top_up_escalation.py`, and expanded adapter, backfill, country, MCP, and sweep tests.
 
 ### Fixed
-- **JobSpy `429` retries (`engine/adapters/jobspy_adapter.py`).** Retries now re-send only the board that refused (instead of all boards in the call) and wait the `Retry-After` delay when named.
-- **Live routing A/B coverage gap.** Escalating `429`-throttled boards alongside zero-row boards eliminated a 3-role loss observed in the first live A/B run (second live run: 160 → 130 board asks, 181 → 184 delivered, 0 lost roles, 393.9 s → 262.4 s).
+- **JobSpy `429` retries (`engine/adapters/jobspy_adapter.py`).** Retries re-send only the board that refused instead of all boards in the call and wait the `Retry-After` delay when named. Measured on 2026-12-08: one throttled board turned a six-board call into six extra requests, nine times per sweep.
+- **Live routing A/B coverage gap.** Escalating `429`-throttled boards alongside zero-row boards eliminated a 3-role loss observed in the first live A/B run. The second live run reduced board asks from 160 to 130, raised delivered rows from 181 to 184, lost 0 roles, and cut wall time from 393.9 s to 262.4 s. Top-up also fires when a throttled owner returns partial rows (measured on LinkedIn: JobSpy 20 rows against JobDrop 223).
 
-## [4.2.0] - 2026-12-09
+## [4.2] - 2026-12-09
 
 ### Added
 - **Zero-account board discovery.** Three new ways to grow the ATS board lists without hand-edited seeds, all verified live on 2026-12-07 and 2026-12-08: a paced Wayback CDX walk that reads archived board URLs (one page returned 36 clean Greenhouse tenants), a urlscan.io search for the same hosts (lever 9 tenants on one probe), and the register of every tenant the resolver has already confirmed. `engine/board_discovery.py` now probes Rippling, Recruitee, and Personio alongside Greenhouse, Lever, Ashby, and Workable.
@@ -52,7 +56,7 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 - `engine/backfill.py` collects up to ten ATS anchors per posting page, and the harvest reads them, so a repost that names the employer's own board teaches the resolver a new tenant.
 - `engine/validator.py` widens the per-domain caps to cover builtin, jooble, dice, and ziprecruiter.
 
-## [4.1.0] - 2026-12-05
+## [4.1] - 2026-12-05
 
 ### Added
 - **Seedless universal defaults**: New profiles now default to `sources.seed_lists.enabled: false`, removing dependence on bundled employer seed files while preserving legacy seed behavior for existing profiles.
@@ -69,7 +73,7 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 ### Fixed
 - Spanish register (`usted` -> `tú`) and Hindi script coverage across localized Sweepy documentation.
 
-## [4.0.0] - 2026-12-02
+## [4.0] - 2026-12-02
 
 ### Added
 - Global expansion across seeds, locales, national boards, and MCP metadata:
@@ -242,7 +246,7 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 ### Removed
 - The Apify engine. `engine/adapters/apify_adapter.py`, the `apify` extra in `pyproject.toml`, and `--apify-actor` are gone. Its only actor read LinkedIn, and JobSpy already reads LinkedIn with no key, no account, and no charge, so the engine added billing without adding postings. A profile that lists `apify` under `sources.enabled` must drop the name before the next sweep. Validation rejects it and names the engines that exist.
 
-## [3.1.0] - 2026-11-01
+## [3.1] - 2026-11-01
 
 ### Added
 - Greenhouse broad discovery. `sources.greenhouse.discovery: broad`, or the older `broad: true`, sweeps the bundled 619-slug list in `data/sources/greenhouse_slugs_broad.txt` instead of the short seed list, and keeps every board the profile names. `sources.greenhouse.concurrency` sets the worker count, defaulting to `20` in broad mode and `1` otherwise. Broad mode probes hundreds of slugs that have no Greenhouse board. Sweepy keeps each failed board at debug level and logs one warning with the failure count and the first ten slugs. The warning reports a real outage too.
@@ -286,7 +290,7 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 - MCP `run_sweep` without `profile_path` now runs the last saved profile instead of jumping to a tracked preset such as `profiles/paralegal_nyc.yaml`. It resolves the profile the way `sweepy --run` does. Sweepy reads the recorded profile, then the newest YAML in `profiles/`. If neither exists, it falls back to the conventional filenames.
 - `recent_log_lines` now breaks equal file times by log name. It returns the newest log when two runs create files inside one filesystem timestamp tick.
 
-## [3.0.0] - 2026-10-17
+## [3.0] - 2026-10-17
 
 ### Added
 - Multi-engine orchestrator. `engine/discovery.py` now dispatches through `engine/adapters/` on one `ScraperAdapter` contract instead of calling JobSpy and the native readers in sequence. Enabled engines start together. A sweep then takes about as long as the slowest engine.
@@ -406,7 +410,7 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 ### Fixed
 - Sweepy now catches PNG rasterization errors, logs `[x] Could not build PNG`, and still writes CSV and JSON.
 
-## [2.1.0] - 2026-10-13
+## [2.1] - 2026-10-13
 
 ### Added
 - PNG export. Add `png` to `export.format` and Sweepy rasterizes the report PDF to `{name}.png` (single page) or `{name}_page{N}.png` (multi-page), applying the same `report.destinations` copy list as the PDF.
@@ -427,7 +431,7 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 ### Changed
 - Documentation clarifies how empty source lists fall back to seed files and how explicit lists override them.
 
-## [2.0.0] - 2026-10-13
+## [2.0] - 2026-10-13
 
 ### Added
 - Card-layout PDF report (`engine/report.py`) now produces the default output. It reproduces the reference layout with title + meta block, 4 cards per page, amber/slate highlighting, per-page subtitles, and a closing playbook table.
@@ -466,7 +470,7 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 - Sweepy isolates discovery failures per title and logs them instead of aborting the pipeline.
 - Added dependency pins and a ToS/rate-limit disclaimer to the README.
 
-## [1.5.0] - 2026-10-12
+## [1.5] - 2026-10-12
 
 ### Added
 - Rebrand to **Sweepy**.
@@ -477,24 +481,24 @@ Sweepy records every change in this file. It follows [Keep a Changelog](https://
 - Redirected progress output to stderr in `create_profile` and `run_sweep` to keep the MCP stdio channel free of progress text.
 - Updated README and added `AGENTS.md` with tool reference and prompting patterns.
 
-## [1.0.0] - 2026-10-01
+## [1.0] - 2026-10-01
 
 ### Added
 - The core modules handle the configuration wizard, scraper orchestration, URL validation, resume scoring, and PDF/CSV/JSON reporting.
 - Custom ATS platform sweep capability.
 - Aligned engine architecture with the developer tutorial and overhauled docs.
 
-## Versions 1.1.0 through 1.4.0
+## Versions 1.1 through 1.4
 
 The project jumped from 1.0.0 to 1.5.0. Versions 1.1.0 through 1.4.0 have no separate entries.
 
-[4.0.0]: https://github.com/pvega62/sweepy/compare/v3.1.0...v4.0.0
-[3.1.0]: https://github.com/pvega62/sweepy/compare/v3.0.0...v3.1.0
-[3.0.0]: https://github.com/pvega62/sweepy/compare/v2.3.0...v3.0.0
-[2.3.0]: https://github.com/pvega62/sweepy/compare/v2.2.0...v2.3.0
-[2.2.0]: https://github.com/pvega62/sweepy/compare/v2.1.0...v2.2.0
-[2.1.0]: https://github.com/pvega62/sweepy/compare/v2.0.1...v2.1.0
+[4.0]: https://github.com/pvega62/sweepy/compare/v3.1.0...v4.0.0
+[3.1]: https://github.com/pvega62/sweepy/compare/v3.0.0...v3.1.0
+[3.0]: https://github.com/pvega62/sweepy/compare/v2.3.0...v3.0.0
+[2.3]: https://github.com/pvega62/sweepy/compare/v2.2.0...v2.3.0
+[2.2]: https://github.com/pvega62/sweepy/compare/v2.1.0...v2.2.0
+[2.1]: https://github.com/pvega62/sweepy/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/pvega62/sweepy/compare/v2.0.0...v2.0.1
-[2.0.0]: https://github.com/pvega62/sweepy/compare/v1.5.0...v2.0.0
-[1.5.0]: https://github.com/pvega62/sweepy/compare/v1.0.0...v1.5.0
-[1.0.0]: https://github.com/pvega62/sweepy/releases/tag/v1.0.0
+[2.0]: https://github.com/pvega62/sweepy/compare/v1.5.0...v2.0.0
+[1.5]: https://github.com/pvega62/sweepy/compare/v1.0.0...v1.5.0
+[1.0]: https://github.com/pvega62/sweepy/releases/tag/v1.0.0
