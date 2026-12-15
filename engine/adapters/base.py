@@ -7,7 +7,7 @@ import os
 import re
 import threading
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import pandas as pd
 
@@ -130,6 +130,7 @@ class ScraperAdapter(ABC):
     # records them here and the orchestrator lifts them into ``skipped``.
     def __init__(self) -> None:
         self._issue_store = threading.local()
+        self._refusal_store = threading.local()
 
     def record_issue(self, target: str, reason: str) -> None:
         """Note that ``target`` (a board, site, or feed) returned nothing useful."""
@@ -146,3 +147,22 @@ class ScraperAdapter(ABC):
             return []
         self._issue_store.items = []
         return list(bucket)
+
+    def record_refusal(self, target: str, count: int = 1) -> None:
+        """Count one HTTP 429 refusal for ``target`` in the current thread."""
+        key = str(target or "").strip().lower()
+        if not key:
+            return
+        bucket = getattr(self._refusal_store, "counts", None)
+        if bucket is None:
+            bucket = {}
+            self._refusal_store.counts = bucket
+        bucket[key] = int(bucket.get(key, 0)) + int(count)
+
+    def drain_refusals(self) -> Dict[str, int]:
+        """Return and clear the per-target 429 counts recorded by the current thread."""
+        bucket = getattr(self._refusal_store, "counts", None)
+        if not bucket:
+            return {}
+        self._refusal_store.counts = {}
+        return dict(bucket)

@@ -1,3 +1,4 @@
 # Auto-harvested lever slugs (separate from curated seeds).
 # Lines starting with '#' are ignored.
 stanford
+cologix

@@ -60,8 +60,10 @@ def test_pipeline_forwards_profile_synonyms_to_scorer(tmp_path, monkeypatch):
         keywords_weight=1.0,
         progress=None,
         synonyms=None,
+        signals=None,
     ):
         captured["synonyms"] = synonyms
+        captured["signals"] = signals
         return jobs, ["python"]
 
     _mock_engine(monkeypatch, _jobs())
@@ -232,9 +234,39 @@ def test_pipeline_backfills_missing_bodies_then_scores_again(tmp_path, monkeypat
 
     swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
 
-    assert calls == [{"limit": 40, "progress": None, "anchors": {}}]
+    # Every card missing a body is attempted; the wall-clock budget is what
+    # bounds the pass, because a body costs 0.08-0.20 s and a count of 40 left
+    # cheaper cards empty for no reason (measured 2026-12-10).
+    assert calls == [{"limit": 2, "budget_seconds": 45.0, "progress": None, "anchors": {}}]
     # One pass before the fetch, one after the text arrives.
     assert scores == [2, 2]
+
+
+def test_pipeline_rescores_only_the_cards_that_gained_a_body(tmp_path, monkeypatch):
+    """
+    The résumé parses once, and a card that already carries its own text keeps
+    the score it earned instead of paying for a second pass over every card.
+    """
+    passes = []
+    signals_seen = []
+
+    def fake_backfill(jobs, **kwargs):
+        jobs[0]["description"] = "A" * 300
+        return 1
+
+    def fake_score(jobs, *args, **kwargs):
+        passes.append(len(jobs))
+        signals_seen.append(kwargs.get("signals"))
+        return jobs, ["python"]
+
+    _mock_engine(monkeypatch, _jobs(3))
+    monkeypatch.setattr(swee, "backfill_descriptions", fake_backfill)
+    monkeypatch.setattr(swee, "score_jobs", fake_score)
+
+    swee.run_sweep_pipeline(profile_dict=_profile(str(tmp_path)))
+
+    assert passes == [3, 1]
+    assert all(signal is not None for signal in signals_seen)
 
 
 def test_pipeline_harvests_employer_links_from_backfilled_pages(tmp_path, monkeypatch):
@@ -1425,4 +1457,38 @@ def test_footer_leaves_the_area_filter_out_of_source_gaps(monkeypatch):
     notes = swee._print_sweep_footer(result, lambda *_: None)
 
     assert notes == []
+
+
+def test_quiet_and_grouped_silence_third_party_stream_handlers():
+    lgr = logging.getLogger("JobSpy:TestBoard")
+    stream = logging.StreamHandler()
+    stream.setLevel(logging.INFO)
+    lgr.addHandler(stream)
+    try:
+        swee.apply_console_mode("quiet")
+        assert stream.level > logging.CRITICAL
+        swee.apply_console_mode("grouped")
+        assert stream.level > logging.CRITICAL
+        swee.apply_console_mode("verbose")
+        assert stream.level == logging.INFO
+    finally:
+        lgr.removeHandler(stream)
+        swee.apply_console_mode("grouped")
+
+
+def test_calm_console_filter_suppresses_warnings_in_quiet_and_errors_in_grouped():
+    quiet_filter = swee._CalmConsoleFilter("quiet")
+    grouped_filter = swee._CalmConsoleFilter("grouped")
+    verbose_filter = swee._CalmConsoleFilter("verbose")
+
+    warn = logging.LogRecord("sweepy", logging.WARNING, "", 1, "warn", (), None)
+    err = logging.LogRecord("sweepy", logging.ERROR, "", 1, "err", (), None)
+    info = logging.LogRecord("sweepy", logging.INFO, "", 1, "info", (), None)
+
+    assert quiet_filter.filter(warn) is False
+    assert quiet_filter.filter(err) is False
+    assert grouped_filter.filter(info) is True
+    assert grouped_filter.filter(err) is False
+    assert verbose_filter.filter(err) is True
+
 

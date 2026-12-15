@@ -192,6 +192,56 @@ JOBSPY_ROUTES = {
 # ``JOBSPY_ROUTES``; these two answer nothing useful anywhere else.
 US_ONLY_SITES = frozenset({"zip_recruiter", "glassdoor"})
 
+# Boards that serve a named set of markets and answer nothing outside it.
+#
+# Measured 2026-12-10 on a New York search, title "Technical Writer": bayt
+# returned 20 rows with every location blank or Gulf, naukri returned 17 rows
+# naming New Delhi, and bdjobs returned 3 naming Dhaka. None of those 40
+# postings survived the location filter, so the three requests per title bought
+# nothing and raised the odds of a 429 on the boards that do deliver.
+#
+# The table stays short on purpose: a board joins it only when a run showed it
+# returns nothing for the market being searched, and the evidence lives in
+# ``board_health``. Listing a board here by guesswork would silently shrink
+# coverage, which is the failure this whole audit exists to prevent.
+BOARD_MARKETS = {
+    "bayt": frozenset({"AE", "BH", "EG", "JO", "KW", "LB", "OM", "QA", "SA"}),
+    "naukri": frozenset({"IN"}),
+    "bdjobs": frozenset({"BD"}),
+}
+
+
+def board_markets(board: object) -> frozenset:
+    """The markets one board publishes in, or an empty set when it is global."""
+    return BOARD_MARKETS.get(str(board or "").strip().lower(), frozenset())
+
+
+def board_serves(board: object, iso2: object) -> bool:
+    """True when ``board`` can answer a search in ``iso2``.
+
+    A board missing from ``BOARD_MARKETS`` is treated as global, and so is a
+    search whose country the sweep could not resolve: dropping a board on an
+    unknown country would lose reach for no measured reason.
+    """
+    markets = board_markets(board)
+    if not markets:
+        return True
+    code = str(iso2 or "").strip().upper()
+    if not code:
+        return True
+    return code in markets
+
+
+def market_label(board: object) -> str:
+    """A readable list of the markets one board serves, for a skip message."""
+    markets = board_markets(board)
+    if not markets:
+        return ""
+    names = [country_name(code) or code for code in sorted(markets)]
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + f" and {names[-1]}"
+
 
 def indeed_route(iso2: object) -> str:
     """The country name JobSpy's Indeed scraper accepts, or ``""``."""

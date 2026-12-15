@@ -20,11 +20,12 @@ delete live employers for a week.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional, Set
+from typing import Dict, Optional, Set
 
 log = logging.getLogger("sweepy.engine.board_health")
 
@@ -226,3 +227,110 @@ def describe(platforms, data_dir: Optional[Path] = None, *, ttl_days: int = DEFA
         if count:
             lines.append(f"{platform}: {count} tenant(s) skipped (recorded dead)")
     return lines
+
+
+# ---------------------------------------------------------------------------
+# Learned routing yields
+# ---------------------------------------------------------------------------
+
+MAX_YIELD_HISTORY = 5
+
+
+def yields_path(data_dir: Optional[Path] = None) -> Path:
+    """Path of the per-board engine yield history file."""
+    return _data_root(data_dir) / "routing_yields.json"
+
+
+def _read_yield_store(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError) as exc:
+        log.debug("Could not read %s: %s", path, exc)
+        return {}
+
+
+def load_board_yields(
+    data_dir: Optional[Path] = None,
+    *,
+    ttl_days: int = DEFAULT_TTL_DAYS,
+) -> Dict[str, Dict[str, float]]:
+    """Average rows per title each engine delivered per board inside the TTL."""
+    raw = _read_yield_store(yields_path(data_dir))
+    today = datetime.now()
+    averages: Dict[str, Dict[str, float]] = {}
+    for board, engines in raw.items():
+        if not isinstance(engines, dict):
+            continue
+        board_key = str(board).strip().lower()
+        if not board_key:
+            continue
+        board_avg: Dict[str, float] = {}
+        for engine, entry in engines.items():
+            if not isinstance(entry, dict):
+                continue
+            if not _fresh(str(entry.get("updated") or ""), today, ttl_days):
+                continue
+            history = [
+                float(value)
+                for value in (entry.get("history") or [])
+                if isinstance(value, (int, float))
+            ]
+            if history:
+                board_avg[str(engine).strip().lower()] = sum(history) / len(history)
+        if board_avg:
+            averages[board_key] = board_avg
+    return averages
+
+
+def record_board_yields(
+    yields: Dict[str, Dict[str, float]],
+    *,
+    data_dir: Optional[Path] = None,
+    max_history: int = MAX_YIELD_HISTORY,
+) -> bool:
+    """Append this sweep's rows-per-title observations to the yield history."""
+    if not yields:
+        return False
+    path = yields_path(data_dir)
+    store = _read_yield_store(path)
+    stamp = datetime.now().strftime("%Y-%m-%d")
+    changed = False
+
+    for board, engines in yields.items():
+        if not isinstance(engines, dict):
+            continue
+        board_key = str(board).strip().lower()
+        if not board_key:
+            continue
+        board_entry = store.setdefault(board_key, {})
+        for engine, value in engines.items():
+            engine_key = str(engine).strip().lower()
+            if not engine_key:
+                continue
+            try:
+                rate = max(0.0, round(float(value), 3))
+            except (TypeError, ValueError):
+                continue
+            rec = board_entry.get(engine_key)
+            history = list(rec.get("history") or []) if isinstance(rec, dict) else []
+            history.append(rate)
+            board_entry[engine_key] = {
+                "history": history[-max(1, int(max_history)):],
+                "updated": stamp,
+            }
+            changed = True
+
+    if not changed:
+        return False
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp.json")
+        tmp.write_text(json.dumps(store, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except OSError as exc:
+        log.warning("Could not write %s: %s", path, exc)
+        return False

@@ -38,6 +38,7 @@ from engine.discovery import (
     discover_engines,
     discover_jobs,
     discover_sources,
+    top_up_board,
 )
 from engine.documents import convert_to_pdf
 from engine.docx import convert_docx_to_pdf
@@ -64,11 +65,12 @@ from engine.logging import (
     issue_summary,
     log_hint_for_user,
     recent_log_lines,
+    set_console_mode,
 )
 from engine.pdf_builder import build_pdf
 from engine.portfolio import PORTFOLIO_SUFFIXES, looks_like_url, normalize_portfolio
 from engine.report import build_report, report_limit
-from engine.scorer import normalize_synonyms, score_jobs, score_jobs_by_track
+from engine.scorer import normalize_synonyms, resume_signals, score_jobs, score_jobs_by_track
 from engine.sectors import describe as describe_sectors
 from engine.sectors import plan_search
 from engine.sectors import thin as thin_sectors
@@ -154,6 +156,26 @@ def resolve_console_mode(args=None, profile: Optional[dict] = None) -> str:
     return chosen if chosen in CONSOLE_MODES else DEFAULT_CONSOLE_MODE
 
 
+class _CalmConsoleFilter(logging.Filter):
+    """Keep console output calm when the user did not ask for verbose logs."""
+
+    def __init__(self, mode: str) -> None:
+        super().__init__()
+        self.mode = mode
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self.mode == "quiet":
+            return record.levelno < logging.WARNING
+        if self.mode == "grouped":
+            return record.levelno < logging.ERROR
+        return True
+
+
+def _apply_console_filter(handler: logging.Handler, mode: str) -> None:
+    handler.filters = [f for f in handler.filters if not isinstance(f, _CalmConsoleFilter)]
+    handler.addFilter(_CalmConsoleFilter(mode))
+
+
 def _configure_logging(mode: str = DEFAULT_CONSOLE_MODE) -> Optional[logging.Handler]:
     """Attach the console handler at the level ``mode`` asks for.
 
@@ -162,15 +184,18 @@ def _configure_logging(mode: str = DEFAULT_CONSOLE_MODE) -> Optional[logging.Han
     """
     root = logging.getLogger("sweepy")
     level = _CONSOLE_LEVELS.get(mode, logging.INFO)
+    set_console_mode(mode)
     for handler in root.handlers:
         if isinstance(handler, logging.StreamHandler) and not isinstance(
             handler, logging.FileHandler
         ):
             handler.setLevel(level)
+            _apply_console_filter(handler, mode)
             return handler
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(message)s"))
     handler.setLevel(level)
+    _apply_console_filter(handler, mode)
     root.addHandler(handler)
     root.setLevel(logging.DEBUG)
     root.propagate = False
@@ -181,11 +206,13 @@ def apply_console_mode(mode: str) -> None:
     """Apply a mode chosen after the profile loaded."""
     root = logging.getLogger("sweepy")
     level = _CONSOLE_LEVELS.get(mode, logging.INFO)
+    set_console_mode(mode)
     for handler in root.handlers:
         if isinstance(handler, logging.StreamHandler) and not isinstance(
             handler, logging.FileHandler
         ):
             handler.setLevel(level)
+            _apply_console_filter(handler, mode)
             return
     _configure_logging(mode)
 
@@ -610,6 +637,11 @@ def _apply_runtime_overrides(profile: dict, args) -> dict:
         if no_history:
             history["enabled"] = False
         profile["history"] = history
+
+    if getattr(args, "quiet", False):
+        profile.setdefault("log", {})["console"] = "quiet"
+    elif getattr(args, "verbose_sources", False):
+        profile.setdefault("log", {})["console"] = "verbose"
     return profile
 
 
@@ -985,7 +1017,7 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    _configure_logging()
+    _configure_logging(resolve_console_mode(args))
     debug_enabled = args.debug or os.environ.get("SWEEPY_DEBUG", "").strip().lower() in ("1", "true", "yes", "on")
     if debug_enabled:
         enable_debug_logging(args.log_dir)
@@ -1496,6 +1528,92 @@ def _counts_issues(fn: Callable) -> Callable:
     return wrapper
 
 
+def _top_up_short_boards(
+    jobs: List[dict],
+    counts: dict,
+    board_counts: dict,
+    runtime: dict,
+    *,
+    titles: List[str],
+    query_titles: List[str],
+    location: str,
+    remote_only: bool,
+    include_hybrid: bool,
+    min_salary: int,
+    country: str,
+    cache,
+    circuit,
+    deduplicate: bool,
+    salary_from_description: bool,
+    log_fn: Callable,
+    limit_titles: int = 3,
+    throttled=None,
+    refused_pairs=None,
+    refusals: Optional[dict] = None,
+    engine_board_counts: Optional[dict] = None,
+):
+    """Give a routed board one call on the sibling engine when its owner fails.
+
+    Routing gives each shared board one owner, which is what removes the duplicate
+    requests. The cost is that a throttled owner drops the board from the report:
+    LinkedIn answered JobSpy with 429 on every title of the 12-08 run. This pass
+    reads the per-board row counts and the throttle log, and where an owner came
+    back empty or refused it asks the sibling for that board alone. A board that
+    answered cleanly pays nothing.
+
+    The top-up is capped at ``limit_titles`` calls because a silent board costs one
+    call per title, and the sweep orders titles by query value.
+    """
+    from engine.countries import board_serves
+    from engine.routing import top_up_plan
+
+    routing_cfg = runtime.get("routing") or {}
+    before = routing_cfg.get("before") or {}
+    owners = routing_cfg.get("owners") or None
+    jobspy_sites = before.get("jobspy") or runtime["engines"].get("jobspy", {}).get("sites") or []
+    jobdrop_sites = before.get("jobdrop") or runtime["engines"].get("jobdrop", {}).get("sites") or []
+    plan = top_up_plan(
+        board_counts,
+        jobspy_sites=jobspy_sites,
+        jobdrop_sites=jobdrop_sites,
+        enabled=runtime.get("enabled") or [],
+        serves=lambda board: board_serves(board, country),
+        throttled=throttled,
+        refused_pairs=refused_pairs,
+        owners=owners,
+    )
+    for board, engine in plan:
+        extra_jobs, extra_counts = top_up_board(
+            engine,
+            board,
+            query_titles or titles,
+            location,
+            remote_only,
+            include_hybrid,
+            min_salary,
+            runtime=runtime,
+            deduplicate=deduplicate,
+            cache=cache,
+            circuit=circuit,
+            country=country,
+            salary_from_description=salary_from_description,
+            limit_titles=limit_titles,
+            refusals=refusals,
+            engine_board_counts=engine_board_counts,
+        )
+        log_fn(
+            f"  * {board}: {engine} topped up {len(extra_jobs)} posting(s) "
+            f"over {min(len(query_titles or titles), limit_titles)} title(s) "
+            "after the owner returned none"
+        )
+        if not extra_jobs:
+            continue
+        jobs.extend(extra_jobs)
+        for name, amount in extra_counts.items():
+            counts[name] = counts.get(name, 0) + amount
+    return jobs, counts
+
+
 @_counts_issues
 def run_sweep_pipeline(
     profile_path: Optional[str] = None,
@@ -1623,6 +1741,13 @@ def run_sweep_pipeline(
         sr_config.setdefault("sectors", sector_codes)
         sources["smartrecruiters"] = sr_config
     runtime = normalize_sources(config)
+    # Bodies come from the backfill pass, which fetches eight at a time over the
+    # resolved posting URL. Asking the board search for them costs 500 s of a
+    # 1,050 s sweep (measured 2026-12-08) and returns the same nine bodies, so
+    # the search stops carrying them whenever a backfill will run. A profile
+    # that turned the backfill off keeps the library's own fetch.
+    if search.get("backfill", backfill) and "jobspy" in runtime["enabled"]:
+        runtime["engines"]["jobspy"]["fetch_descriptions"] = False
     extra_engines = [e for e in runtime["enabled"] if e not in ("jobspy", "ats")]
     cache = build_cache(runtime)
     circuit = build_circuit(runtime)
@@ -1713,6 +1838,12 @@ def run_sweep_pipeline(
     # races on read-modify-write.
     native_skips: list = []
     engine_skips: list = []
+    # Rows each board returned from its owner. A routed board that answers zero
+    # gets one top-up call from its sibling, so a throttle does not silently
+    # delete a board from the report.
+    board_counts: dict = {}
+    engine_board_counts: dict = {}
+    refusal_counts: dict = {}
 
     def _native_phase():
         native_jobs, native_counts = discover_jobs(
@@ -1722,7 +1853,9 @@ def run_sweep_pipeline(
             salary_from_description=salary_from_description, filter_titles=filter_titles,
             distance_miles=distance_miles, query_titles=query_titles,
             country=search_country,
-            recheck_boards=recheck_boards,
+            board_counts=board_counts,
+            engine_board_counts=engine_board_counts,
+            refusals=refusal_counts,
         )
         source_jobs, source_counts = discover_sources(
             sources, titles, location, remote_only, include_hybrid, min_salary,
@@ -1804,6 +1937,9 @@ def run_sweep_pipeline(
                 salary_from_description=salary_from_description,
                 query_titles=query_titles,
                 country=search_country,
+                board_counts=board_counts,
+                engine_board_counts=engine_board_counts,
+                refusals=refusal_counts,
             )
             jobs, platform_counts = native_future.result()
             extra_jobs, extra_counts = engine_future.result()
@@ -1817,6 +1953,9 @@ def run_sweep_pipeline(
                 salary_from_description=salary_from_description,
                 query_titles=query_titles,
                 country=search_country,
+                board_counts=board_counts,
+                engine_board_counts=engine_board_counts,
+                refusals=refusal_counts,
             )
             if extra_engines
             else ([], {})
@@ -1824,6 +1963,59 @@ def run_sweep_pipeline(
 
     _record_skips(skipped_sources, native_skips + engine_skips)
     jobs = jobs + extra_jobs
+    top_up_counts: dict = {}
+    if (runtime.get("routing") or {}).get("enabled"):
+        # A board refused with 429 is a stated limit, not a result. It escalates
+        # to the sibling even when the owner returned a few rows: measured
+        # 2026-12-11, LinkedIn gave JobSpy 20 of the 333 rows the other engine
+        # reached, and a zero-row rule left three roles missing from the report.
+        refused_pairs = {
+            str(entry.get("name"))
+            for entry in skipped_sources
+            if ":" in str(entry.get("name") or "")
+            and "429" in str(entry.get("reason") or "")
+        } | {key for key, n in refusal_counts.items() if n > 0 and ":" in str(key)}
+        throttled = {pair.split(":", 1)[1] for pair in refused_pairs}
+        jobs, platform_counts = _top_up_short_boards(
+            jobs,
+            platform_counts,
+            board_counts,
+            runtime,
+            titles=titles,
+            query_titles=query_titles or titles,
+            location=location,
+            remote_only=remote_only,
+            include_hybrid=include_hybrid,
+            min_salary=min_salary,
+            country=search_country,
+            cache=cache,
+            circuit=circuit,
+            deduplicate=deduplicate,
+            salary_from_description=salary_from_description,
+            log_fn=log_fn,
+            throttled=throttled,
+            refused_pairs=refused_pairs,
+            refusals=refusal_counts,
+            engine_board_counts=top_up_counts,
+        )
+    if engine_board_counts or top_up_counts:
+        try:
+            from engine.board_health import record_board_yields
+
+            planned_n = max(1, len(query_titles or titles or [""]))
+            top_up_n = max(1, min(planned_n, 3))
+            yields: dict = {}
+            for eng, boards in engine_board_counts.items():
+                for brd, rows in (boards or {}).items():
+                    yields.setdefault(brd, {})[eng] = float(rows) / planned_n
+            for eng, boards in top_up_counts.items():
+                for brd, rows in (boards or {}).items():
+                    yields.setdefault(brd, {})[eng] = float(rows) / top_up_n
+            record_board_yields(yields)
+        except Exception as exc:  # noqa: BLE001 - yield history must never abort a sweep
+            log.debug("Yield recording skipped: %s", exc)
+    if refusal_counts:
+        log.debug("Request-level 429 refusals this sweep: %s", refusal_counts)
     if config.get("harvest", True):
         try:
             harvested = harvest_from_jobs(jobs)
@@ -1980,6 +2172,8 @@ def run_sweep_pipeline(
                 "top_roles": [],
                 "reports": empty_reports,
                 "skipped_sources": skipped_sources,
+                "refusals": dict(refusal_counts),
+                "routing": runtime.get("routing") or {},
             }, log_fn)
         log_fn("No jobs found matching your criteria. Try expanding your search.")
         return _finish({
@@ -1994,6 +2188,8 @@ def run_sweep_pipeline(
             "top_roles": [],
             "reports": empty_reports,
             "skipped_sources": skipped_sources,
+            "refusals": dict(refusal_counts),
+            "routing": runtime.get("routing") or {},
         }, log_fn)
 
     # [3/5] Validating URLs
@@ -2058,11 +2254,23 @@ def run_sweep_pipeline(
             "top_roles": [],
             "reports": {},
             "skipped_sources": skipped_sources,
+            "refusals": dict(refusal_counts),
+            "routing": runtime.get("routing") or {},
         }, log_fn)
 
     # [4/5] Scoring against resume
     _progress(4, 5, "Scoring against resume")
     log_fn("\n[4/5] Scoring against resume...")
+
+    # The résumé is read once per sweep. A backfill re-score reuses its keywords
+    # and coverage text instead of parsing the PDF again: measured 17 s per
+    # scoring pass on 128 jobs, and the parse sat inside both.
+    signals_cache: dict = {}
+
+    def _signals():
+        if "value" not in signals_cache:
+            signals_cache["value"] = resume_signals(resume_path, must_have_skills)
+        return signals_cache["value"]
 
     def _score(jobs_to_score):
         if resume.get("tracks"):
@@ -2082,7 +2290,23 @@ def run_sweep_pipeline(
             keywords_weight,
             progress=progress,
             synonyms=synonyms,
+            signals=_signals(),
         )
+
+    def _rescore(jobs_to_score, changed):
+        """Score the postings that gained a body, then re-rank the whole list.
+
+        A track profile routes by the body, so it keeps the full pass. Without
+        tracks the score depends only on the posting's own text, and the cards
+        that already carried one keep the score they earned.
+        """
+        if resume.get("tracks") or not changed:
+            return _score(jobs_to_score)
+        _, keywords = _score(changed)
+        ranked = sorted(
+            jobs_to_score, key=lambda job: job.get("match_score", 0), reverse=True
+        )
+        return ranked, keywords
 
     scored_jobs, extracted_keywords = _score(valid_jobs)
     sample_keywords = ", ".join(extracted_keywords[:8])
@@ -2098,29 +2322,54 @@ def run_sweep_pipeline(
     log_fn(f"  -> Scoring {len(scored_jobs)} roles against keywords...")
 
     # A posting with no body scores on its title alone, so a run full of them
-    # ties at the top. Spend a fixed budget on the highest-ranked ones, then
+    # ties at the top. Spend a bounded budget on the highest-ranked ones, then
     # score again with the text they returned.
+    #
+    # The budget is time, not a card count. Measured 2026-12-10: a body costs
+    # 0.08 s at builtin.com and 0.20 s at an ATS board, so 55 cards take about
+    # 3 s. A count of 40 left 15 cards empty for no reason, while a host that
+    # stalls is what actually needs a ceiling.
     backfill_enabled = bool(search.get("backfill", backfill))
-    backfill_limit = int(search.get("backfill_limit") or 40)
+    backfill_budget = float(search.get("backfill_budget_seconds") or 45)
+    configured_limit = search.get("backfill_limit")
     page_anchors = {}
-    if backfill_enabled and backfill_limit > 0:
+    if backfill_enabled:
         missing_bodies = sum(
             1 for job in valid_jobs if len(str(job.get("description") or "").strip()) < 40
         )
-        if missing_bodies:
+        empty_ids = {
+            id(job)
+            for job in valid_jobs
+            if len(str(job.get("description") or "").strip()) < 40
+        }
+        attempts = missing_bodies
+        if configured_limit is not None:
+            attempts = max(0, int(configured_limit))
+        if attempts:
             log_fn(
-                f"  -> Fetching posting text for up to {min(backfill_limit, missing_bodies)} "
-                f"of {missing_bodies} roles that arrived without one..."
+                f"  -> Fetching posting text for up to {min(attempts, missing_bodies)} "
+                f"of {missing_bodies} roles that arrived without one "
+                f"(up to {backfill_budget:.0f}s)..."
             )
             filled = backfill_descriptions(
                 valid_jobs,
-                limit=backfill_limit,
+                limit=attempts,
+                budget_seconds=backfill_budget,
                 progress=progress,
                 anchors=page_anchors,
             )
             if filled:
-                log_fn(f"  * Recovered {filled} posting bodies; scoring again with the full text")
-                scored_jobs, extracted_keywords = _score(valid_jobs)
+                changed = [
+                    job
+                    for job in valid_jobs
+                    if id(job) in empty_ids
+                    and len(str(job.get("description") or "").strip()) >= 40
+                ]
+                log_fn(
+                    f"  * Recovered {filled} posting bodies; "
+                    f"scored {len(changed)} again and re-ranked {len(valid_jobs)}"
+                )
+                scored_jobs, extracted_keywords = _rescore(valid_jobs, changed)
             else:
                 log_fn("  * No posting text recovered; scores stay on titles alone")
             # The pages just downloaded name the employer's own ATS board, which a
@@ -2342,6 +2591,8 @@ def run_sweep_pipeline(
         "profile_stem": profile_stem,
         "reports": generated_reports,
         "skipped_sources": skipped_sources,
+        "refusals": dict(refusal_counts),
+        "routing": runtime.get("routing") or {},
         "handoff": handoff,
         "filtered": filter_summary,
     }, log_fn)

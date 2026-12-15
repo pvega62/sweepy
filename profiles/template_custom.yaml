@@ -315,20 +315,20 @@ platforms:
 sources:
   seed_lists:
     enabled: false
+  # Route each shared board to one engine (jobspy or jobdrop) and escalate to
+  # the sibling only when the owner returns nothing or hits HTTP 429.
+  routing:
+    enabled: true
   # enabled: [jobspy, ats]
   jobspy:
-    linkedin: true
-    indeed: true
-    glassdoor: true
-    zip_recruiter: true
-    # Newer shape. It overrides the board booleans.
-    # sites: [linkedin, indeed, glassdoor, zip_recruiter]
+    sites: [linkedin, indeed, glassdoor, zip_recruiter]
+    request_delay_seconds: 1
     # Proxies are opt-in. Sweepy reads them only from this file, or from
     # SWEEPY_PROXIES, which applies to jobspy and jobdrop alike.
     # proxies: ["user:pass@host:port"]
-    # Descriptions supply the scoring text. Turn this off only when you accept
-    # weaker match scores in exchange for a faster sweep.
-    fetch_descriptions: true
+    # Parallel backfill fetches posting bodies for the top scored roles, so
+    # JobSpy skips per-posting description fetches when backfill is on.
+    fetch_descriptions: false
   greenhouse:
     enabled: true
     boards: []          # e.g. ["gitlab", "cloudflare"]

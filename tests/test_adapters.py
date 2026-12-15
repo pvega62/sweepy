@@ -480,8 +480,123 @@ def test_jobspy_does_not_retry_a_failure_that_is_not_a_rate_limit(monkeypatch):
     assert adapter.drain_issues() == [{"target": "indeed", "reason": "Connection refused"}]
 
 
+def test_jobspy_retries_only_the_board_that_refused(monkeypatch):
+    """A board that answered is not fetched twice for a retry."""
+    calls = []
+    recovered = pd.DataFrame(
+        [{"site": "linkedin", "title": "Writer", "job_url": "https://example.com/1"}]
+    )
+    _scripted_jobspy(
+        monkeypatch,
+        [
+            (pd.DataFrame(), [("LinkedIn", "LinkedIn response status code 429")]),
+            (recovered, []),
+        ],
+        calls,
+    )
+
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin", "indeed"]},
+        {
+            "sites": ["linkedin", "indeed"],
+            "fetch_descriptions": False,
+            "request_delay_seconds": 0,
+        },
+    )
+
+    assert list(calls[0]["site_name"]) == ["linkedin", "indeed"]
+    assert list(calls[1]["site_name"]) == ["linkedin"]
+
+
+def test_jobspy_waits_the_delay_a_refusal_names(monkeypatch):
+    """``retry after 2`` beats the profile's eight-second backoff."""
+    from engine.adapters import jobspy_adapter as module
+
+    sleeps: list = []
+    monkeypatch.setattr(module.time, "sleep", lambda seconds: sleeps.append(seconds))
+    _scripted_jobspy(
+        monkeypatch,
+        [
+            (pd.DataFrame(), [("LinkedIn", "429 Too Many Requests; retry after 2")]),
+            (
+                pd.DataFrame(
+                    [{"site": "linkedin", "title": "Writer", "job_url": "https://example.com/1"}]
+                ),
+                [],
+            ),
+        ],
+    )
+
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin"]},
+        {
+            "sites": ["linkedin"],
+            "fetch_descriptions": False,
+            "request_delay_seconds": 0,
+            "rate_limit_backoff_seconds": 8,
+        },
+    )
+
+    assert sleeps, "one wait before the retry"
+    assert 1.6 <= sleeps[-1] <= 2.4
+
+
 def test_jobspy_spaces_title_queries_by_a_second(monkeypatch):
     monkeypatch.delenv("SWEEPY_JOBSPY_DELAY", raising=False)
 
     assert JobSpyAdapter().preflight({})["request_delay_seconds"] == 1.0
     assert JobSpyAdapter().preflight({"request_delay_seconds": 2})["request_delay_seconds"] == 2
+
+
+def test_jobspy_counts_429_refusals_per_attempt(monkeypatch):
+    from engine.adapters import jobspy_adapter as module
+
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    _scripted_jobspy(
+        monkeypatch,
+        [
+            (pd.DataFrame(), [("LinkedIn", "429 Too Many Requests")]),
+            (pd.DataFrame(), [("LinkedIn", "429 Too Many Requests")]),
+        ],
+    )
+    adapter = JobSpyAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin", "glassdoor"]},
+        {
+            "sites": ["linkedin", "glassdoor"],
+            "fetch_descriptions": False,
+            "request_delay_seconds": 0,
+            "rate_limit_backoff_seconds": 1,
+            "rate_limit_retries": 1,
+        },
+    )
+    assert adapter.drain_refusals() == {"linkedin": 2}
+    assert adapter.drain_refusals() == {}
+
+
+def test_jobdrop_captures_429_refusals_and_issues(monkeypatch):
+    import logging
+    import sys
+    import types
+
+    from engine.adapters.jobdrop_adapter import JobDropAdapter
+
+    def fake_scrape(**kwargs):
+        logging.getLogger("Jobdrop:LinkedIn").error("too many 429 error responses")
+        return pd.DataFrame()
+
+    fake_mod = types.ModuleType("jobdrop")
+    fake_mod.scrape_jobs = fake_scrape
+    monkeypatch.setitem(sys.modules, "jobdrop", fake_mod)
+
+    adapter = JobDropAdapter()
+    adapter.scrape(
+        {"keywords": "writer", "limit": 5, "sites": ["linkedin"]},
+        {"sites": ["linkedin"], "fetch_descriptions": False},
+    )
+    assert adapter.drain_refusals() == {"linkedin": 1}
+    issues = adapter.drain_issues()
+    assert issues and issues[0]["target"] == "linkedin"
+    assert "429" in issues[0]["reason"]

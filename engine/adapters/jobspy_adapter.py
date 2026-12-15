@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import re
 import threading
 import time
 
@@ -15,6 +16,7 @@ from engine.adapters.base import (
     supported_kwargs,
 )
 from engine.engine_defaults import DEFAULT_JOBSPY_SITES, jobspy_sites
+from engine.logging import sync_third_party_console_handlers
 
 log = logging.getLogger("sweepy.engine.adapters.jobspy")
 
@@ -138,6 +140,43 @@ def _rate_limited_boards(records: list[tuple[str, str]]) -> str:
     return ", ".join(dict.fromkeys(names)) or "A board"
 
 
+def _refused_sites(sites: list, records: list[tuple[str, str]]) -> list:
+    """The boards a retry should ask again, named the way the query names them.
+
+    A retry used to resend every board in the call, which paid the request again
+    for boards that had already answered. Measured 2026-12-08: one throttled
+    board turned a six-board call into six more requests, nine times per sweep.
+    """
+    refused = {
+        str(board).strip().lower() for board, message in records if "429" in str(message)
+    }
+    if not refused:
+        return []
+    return [
+        site
+        for site in sites
+        if site.lower() in refused or _BOARD_LABELS.get(site, "").lower() in refused
+    ]
+
+
+# A refused answer sometimes names its own wait: ``retry after 30``. Honouring it
+# is cheaper than sleeping the fixed backoff and kinder than asking sooner.
+_RETRY_AFTER_RE = re.compile(r"retry[- ]after[:\s]+(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
+def _retry_wait(records: list[tuple[str, str]], backoff: float) -> float:
+    """The wait a refused call asked for, or the profile's backoff."""
+    for _board, message in records:
+        match = _RETRY_AFTER_RE.search(str(message) or "")
+        if not match:
+            continue
+        try:
+            return max(1.0, float(match.group(1)))
+        except ValueError:
+            continue
+    return max(1.0, backoff)
+
+
 def _as_int(value, default: int) -> int:
     try:
         return int(value)
@@ -236,6 +275,7 @@ class JobSpyAdapter(ScraperAdapter):
 
         handler = _BoardFailureHandler()
         targets = _board_loggers(sites)
+        sync_third_party_console_handlers()
         for target in targets:
             target.addHandler(handler)
         frames: list[pd.DataFrame] = []
@@ -253,17 +293,23 @@ class JobSpyAdapter(ScraperAdapter):
             attempt = 0
             while attempt < retries and _rate_limited(handler.records):
                 attempt += 1
-                wait = max(1.0, backoff) * random.uniform(0.8, 1.2)
+                # Retry the boards that refused, not the whole call: a board that
+                # answered would be fetched twice and deduplicated, which costs a
+                # request and buys nothing.
+                retry_sites = _refused_sites(sites, handler.records) or sites
+                wait = _retry_wait(handler.records, backoff) * random.uniform(0.8, 1.2)
                 # One refusal is worth a retry; the console says so once, at
                 # DEBUG, because a recovered retry is not news.
                 log.debug(
-                    "%s answered 429 for %r; retrying in %.0fs.",
+                    "%s answered 429 for %r; retrying %s in %.0fs.",
                     _rate_limited_boards(handler.records),
                     kwargs.get("search_term", ""),
+                    ", ".join(retry_sites),
                     wait,
                 )
                 time.sleep(wait)
-                frame = self._attempt(scrape_jobs, kwargs, handler)
+                retry_kwargs = {**kwargs, "site_name": retry_sites}
+                frame = self._attempt(scrape_jobs, retry_kwargs, handler)
                 if frame is not None and len(frame):
                     frames.append(frame)
         finally:
@@ -287,7 +333,10 @@ class JobSpyAdapter(ScraperAdapter):
     def _attempt(self, scrape_jobs, kwargs: dict, handler: "_BoardFailureHandler"):
         """One call to JobSpy, with the failure log reset for that attempt."""
         handler.records = []
-        return scrape_jobs(**supported_kwargs(scrape_jobs, kwargs))
+        frame = scrape_jobs(**supported_kwargs(scrape_jobs, kwargs))
+        for site in _refused_sites(list(kwargs.get("site_name") or []), handler.records):
+            self.record_refusal(site)
+        return frame
 
     def _track_refusals(self, sites: list, records: list) -> None:
         """Drop a board that has refused twice in this run.

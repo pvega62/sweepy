@@ -348,3 +348,133 @@ def test_an_american_handoff_keeps_every_channel():
     assert sources == {"Indeed", "ZipRecruiter", "GovernmentJobs", "Snagajob", "Craigslist"}
     assert links[0]["url"].startswith("https://www.indeed.com/jobs?")
 
+
+# ---------------------------------------------------------------------------
+# Boards that publish in one market
+# ---------------------------------------------------------------------------
+
+
+def test_a_regional_board_answers_only_its_own_market():
+    assert countries.board_serves("bayt", "AE")
+    assert countries.board_serves("Bayt", "sa")
+    assert not countries.board_serves("bayt", "US")
+    assert countries.board_serves("naukri", "IN")
+    assert not countries.board_serves("naukri", "GB")
+    assert countries.board_serves("bdjobs", "BD")
+    assert not countries.board_serves("bdjobs", "US")
+
+
+def test_a_board_outside_the_map_and_an_unknown_country_both_survive():
+    """A guess here would shrink coverage, so only measured boards are listed."""
+    assert countries.board_markets("linkedin") == frozenset()
+    assert countries.board_serves("linkedin", "US")
+    assert countries.board_serves("bayt", "")
+    assert countries.board_serves("bayt", None)
+    assert countries.board_serves("", "US")
+
+
+def test_the_skip_message_names_the_markets():
+    assert countries.market_label("naukri") == "India"
+    assert countries.market_label("linkedin") == ""
+    label = countries.market_label("bayt")
+    assert "United Arab Emirates" in label and "Saudi Arabia" in label
+
+
+def test_a_new_york_search_keeps_the_boards_that_deliver():
+    kept = discovery._sites_for_country(
+        ["linkedin", "indeed", "glassdoor", "zip_recruiter", "bayt", "naukri", "bdjobs"],
+        "US",
+        "united states",
+    )
+    assert kept == ["linkedin", "indeed", "glassdoor", "zip_recruiter"]
+
+
+def test_an_indian_search_keeps_naukri_and_drops_the_gulf_boards():
+    kept = discovery._sites_for_country(
+        ["linkedin", "indeed", "naukri", "bayt", "bdjobs"], "IN", "india"
+    )
+    assert kept == ["linkedin", "indeed", "naukri"]
+
+
+def test_an_unresolved_country_drops_no_regional_board():
+    kept = discovery._sites_for_country(["linkedin", "bayt", "naukri"], "", "")
+    assert kept == ["linkedin", "bayt", "naukri"]
+
+
+def test_jobdrop_never_asks_a_board_outside_the_search_market(monkeypatch):
+    """JobDrop makes one merged call, so a dead board costs a request each title."""
+    seen = []
+
+    def fake_scrape(query, names, configs, **kwargs):
+        seen.append((query, {name: dict(configs[name]) for name in names}))
+        return pd.DataFrame(), []
+
+    monkeypatch.setattr(discovery, "scrape_all_sync", fake_scrape)
+    skips: list = []
+    runtime = {
+        "enabled": ["jobdrop"],
+        "engines": {
+            "jobdrop": {"sites": ["linkedin", "indeed", "bayt", "naukri", "bdjobs"]}
+        },
+        "cache": {"enabled": False},
+        "orchestrator": {"engine_stagger_seconds": 0, "parallel_engines": False},
+    }
+
+    discovery.discover_engines(
+        ["jobdrop"],
+        ["Technical Writer"],
+        "New York, NY",
+        runtime=runtime,
+        country="US",
+        skipped=skips,
+    )
+
+    assert seen, "one call per title"
+    assert seen[0][1]["jobdrop"]["sites"] == ["linkedin", "indeed"]
+    names = {skip["name"] for skip in skips}
+    assert {"jobdrop:bayt", "jobdrop:naukri", "jobdrop:bdjobs"} <= names
+    assert any("India" in skip["reason"] for skip in skips if skip["name"] == "jobdrop:naukri")
+
+
+def test_jobdrop_keeps_its_boards_when_the_country_is_unknown(monkeypatch):
+    seen = []
+
+    def fake_scrape(query, names, configs, **kwargs):
+        seen.append({name: dict(configs[name]) for name in names})
+        return pd.DataFrame(), []
+
+    monkeypatch.setattr(discovery, "scrape_all_sync", fake_scrape)
+    runtime = {
+        "enabled": ["jobdrop"],
+        "engines": {"jobdrop": {"sites": ["linkedin", "bayt"]}},
+        "cache": {"enabled": False},
+        "orchestrator": {"engine_stagger_seconds": 0, "parallel_engines": False},
+    }
+
+    discovery.discover_engines(
+        ["jobdrop"], ["Technical Writer"], "Somewhere", runtime=runtime, country=""
+    )
+
+    assert seen[0]["jobdrop"]["sites"] == ["linkedin", "bayt"]
+
+
+def test_jobdrop_asks_nothing_when_no_board_can_answer(monkeypatch):
+    def unexpected_scrape(*_args, **_kwargs):
+        raise AssertionError("no board can answer this market, so no call should happen")
+
+    monkeypatch.setattr(discovery, "scrape_all_sync", unexpected_scrape)
+    skips: list = []
+    runtime = {
+        "enabled": ["jobdrop"],
+        "engines": {"jobdrop": {"sites": ["naukri"]}},
+        "cache": {"enabled": False},
+        "orchestrator": {"engine_stagger_seconds": 0, "parallel_engines": False},
+    }
+
+    jobs, counts = discovery.discover_engines(
+        ["jobdrop"], ["Technical Writer"], "London, UK", runtime=runtime, country="GB", skipped=skips
+    )
+
+    assert jobs == [] and counts == {}
+    assert [skip["name"] for skip in skips] == ["jobdrop:naukri"]
+

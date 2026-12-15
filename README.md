@@ -483,6 +483,8 @@ sources:
   enabled: [jobspy, ats, openroles]
   seed_lists:
     enabled: false
+  routing:
+    enabled: true
   greenhouse:
     discovery: broad
     concurrency: 20
@@ -493,10 +495,11 @@ sources:
     sites: [linkedin, indeed, google]
     request_delay_seconds: 1
     rate_limit_retries: 1
+    fetch_descriptions: false
   jobdrop:
     sites: [linkedin, indeed, google, glassdoor]
     headless: true
-    fetch_descriptions: true
+    fetch_descriptions: false
     proxies: ["user:pass@host:port"]
 cache:
   enabled: true
@@ -508,6 +511,8 @@ history:
   path: null
 orchestrator:
   timeout_per_source_seconds: 180
+  parallel_engines: true
+  engine_stagger_seconds: 3
   circuit_breaker:
     failure_threshold: 5
     cooldown_seconds: 30
@@ -515,9 +520,10 @@ orchestrator:
 
 Older profiles keep working. The board booleans under `sources.jobspy` still turn individual JobSpy boards on and off. When a profile omits `sources.enabled`, Sweepy runs JobSpy and enables national boards that serve the search country. Employer ATS readers need named board ids or the explicit `sources.seed_lists.enabled: true` option.
 
-- **Descriptions stay on by default.** Scoring matches posting text against your resume. Turn `fetch_descriptions` off only if you accept weaker matches for a faster sweep.
-- **LinkedIn gets a second between titles.** JobSpy sends one request per title, and back-to-back requests trip LinkedIn's limiter. A refused title contributes nothing to the sweep. `sources.jobspy.request_delay_seconds` defaults to 1, and a `429` gets one retry after about eight seconds. Set `rate_limit_retries: 0` to turn the retry off, and `rate_limit_backoff_seconds` to change the wait.
-- **Greenhouse reads a wider board list on request.** `sources.greenhouse.boards` names the boards you want. Set `sources.greenhouse.discovery: broad` to sweep the bundled 619-slug list in `data/sources/greenhouse_slugs_broad.txt` as well, and Sweepy appends any board your profile already names. `sources.greenhouse.concurrency` sets how many boards Sweepy reads at once: 20 in broad mode, 1 otherwise. A broad probe draws plenty of HTTP 404 responses by design. Sweepy reports the failure count and the first ten slugs in one warning instead of one line per board.
+- **Parallel backfill replaces per-posting JobSpy fetches.** When `search.backfill` is enabled (the default), Sweepy skips per-posting description fetches in JobSpy, runs initial scoring once from cached résumé signals, fetches missing bodies in parallel for the top roles, and re-scores only the cards that gained a body.
+- **Board routing prevents duplicate queries.** Set `sources.routing.enabled: true` (default on new MCP profiles) to assign each shared board between `jobspy` and `jobdrop` using learned row-per-title yields (`data/sources/routing_yields.json`). When an owner returns nothing or hits HTTP `429`, the sibling tops up that board (capped at 30 s per title) unless it already hit `429` in the same sweep.
+- **LinkedIn gets a second between titles.** JobSpy sends one request per title, and back-to-back requests trip LinkedIn's limiter. `sources.jobspy.request_delay_seconds` defaults to 1, and a `429` retries only the refused board after the `Retry-After` delay (or `rate_limit_backoff_seconds`, default 8 s). Set `rate_limit_retries: 0` to turn the retry off.
+- **Greenhouse reads listings first.** `sources.greenhouse.boards` names the boards you want, and `sources.greenhouse.discovery: broad` adds the 619-slug list in `data/sources/greenhouse_slugs_broad.txt`. Sweepy requests listings without `content=true`, fetches individual posting bodies only for matching titles, and skips slugs recorded as 404/410 in `data/sources/greenhouse_dead.txt` for seven days.
 - **Proxies stay opt-in per engine.** The wizard reads them from a file or accepts one inline, hides the password while you type, and never prints the contents. `hirehunt` doesn't offer a proxy option, so Sweepy logs a warning when a profile configures one.
 - **The cache starts on.** A repeated query with the same engines and settings returns the previous results for an hour. Clear it with `cache.enabled: false`, or shorten `ttl_seconds`.
 - **Timeouts stop at the boundary.** Python can't stop a thread that already blocks inside a library call. Sweepy stops waiting and moves on, and each library applies its own HTTP timeouts underneath.

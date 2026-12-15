@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, List, Optional, Tuple
@@ -77,6 +78,10 @@ _DEFAULT_JOBSPY_SITES = list(DEFAULT_JOBSPY_SITES)
 
 CIRCUIT = CircuitBreaker()
 
+# The dead-board registry is one text file. Twenty Greenhouse workers write the
+# names of boards that answered 404, so the read-modify-write takes one lock.
+_HEALTH_LOCK = threading.Lock()
+
 
 def classify_platform(url: str, default_site: str, custom_platforms: Optional[List[Dict]] = None) -> str:
     """Classify the target ATS or board platform based on URL and site name, including custom platforms."""
@@ -114,41 +119,49 @@ def classify_platform(url: str, default_site: str, custom_platforms: Optional[Li
 # ---------------------------------------------------------------------------
 
 
-def _scrape_and_drain(adapter, query, config, sink: List[dict]):
-    """Run one engine and collect any partial failures it recorded.
+def _scrape_and_drain(
+    adapter, query, config, sink: List[dict], refusal_sink: Optional[Dict[str, int]] = None
+):
+    """Run one engine and collect any partial failures and 429 refusals it recorded.
 
-    Draining happens in the worker thread because adapters keep their issue log
-    per thread. The sink is shared so issues survive an exception.
+    Draining happens in the worker thread because adapters keep their logs per
+    thread. Both sinks are shared so records survive an exception.
     """
     try:
         return adapter.scrape(query, config)
     finally:
         for issue in adapter.drain_issues():
             sink.append(issue)
+        if refusal_sink is not None:
+            for target, count in adapter.drain_refusals().items():
+                refusal_sink[target] = int(refusal_sink.get(target, 0)) + int(count)
 
 
 async def _run_one(adapter, query, config, timeout, pool, semaphore, circuit):
     if circuit.is_open(adapter.name):
         log.debug("Skipping %s: circuit open after repeated failures", adapter.name)
-        return adapter.name, None, "circuit_open", []
+        return adapter.name, None, "circuit_open", [], {}
 
     issues: List[dict] = []
+    refusal_counts: Dict[str, int] = {}
     loop = asyncio.get_running_loop()
     try:
         async with semaphore:
-            future = loop.run_in_executor(pool, _scrape_and_drain, adapter, query, config, issues)
+            future = loop.run_in_executor(
+                pool, _scrape_and_drain, adapter, query, config, issues, refusal_counts
+            )
             raw = await (asyncio.wait_for(future, timeout) if timeout else future)
         circuit.record_success(adapter.name)
-        return adapter.name, adapter.normalize(raw, query), None, issues
+        return adapter.name, adapter.normalize(raw, query), None, issues, refusal_counts
     except asyncio.TimeoutError:
         circuit.record_failure(adapter.name)
         log.debug("Source %s timed out after %ss", adapter.name, timeout)
-        return adapter.name, None, "timeout", issues
+        return adapter.name, None, "timeout", issues, refusal_counts
     except Exception as exc:  # failure isolation: one engine never kills the run
         circuit.record_failure(adapter.name)
         log.debug("Source %s failed: %s", adapter.name, exc)
         log.debug("Source %s traceback", adapter.name, exc_info=True)
-        return adapter.name, None, str(exc), issues
+        return adapter.name, None, str(exc), issues, refusal_counts
 
 
 async def scrape_all(
@@ -161,6 +174,7 @@ async def scrape_all(
     deduplicate: bool = True,
     cache: Optional[ResultCache] = None,
     circuit: Optional[CircuitBreaker] = None,
+    refusals: Optional[Dict[str, int]] = None,
 ) -> Tuple[pd.DataFrame, List[dict]]:
     """Run every enabled engine concurrently and return normalized, deduped results.
 
@@ -227,7 +241,11 @@ async def scrape_all(
             log.debug("Source task failed: %s", result)
             skipped.append({"name": "unknown", "reason": str(result)})
             continue
-        name, frame, error, issues = result
+        name, frame, error, issues, engine_refusals = result
+        if refusals is not None and engine_refusals:
+            for target, count in engine_refusals.items():
+                key = target if ":" in target else f"{name}:{target}"
+                refusals[key] = int(refusals.get(key, 0)) + int(count)
         if error:
             skipped.append({"name": name, "reason": error})
         # A board that failed inside a multi-board engine is its own skip entry,
@@ -540,10 +558,53 @@ def _record_skips(skipped: Optional[List[dict]], skips: List[dict]) -> None:
         index[key] = recorded
 
 
+def _seed_boards(board_counts: Optional[Dict[str, int]], sites: List[str]) -> None:
+    """Record every board asked this sweep, so a zero means silence, not absence."""
+    if board_counts is None:
+        return
+    for site in sites or []:
+        board_counts.setdefault(str(site).strip().lower(), 0)
+
+
+def _count_board_rows(board_counts: Optional[Dict[str, int]], frame) -> None:
+    """Add the rows each board returned to the sweep-wide board tally."""
+    if board_counts is None or frame is None:
+        return
+    if "site" not in getattr(frame, "columns", []):
+        return
+    for value, count in frame["site"].value_counts().items():
+        key = str(value).strip().lower()
+        if not key:
+            continue
+        board_counts[key] = int(board_counts.get(key, 0)) + int(count)
+
+
+def _count_engine_board_rows(
+    engine_board_counts: Optional[Dict[str, Dict[str, int]]],
+    frame,
+    default_engine: Optional[str] = None,
+) -> None:
+    """Add rows per ``engine -> board`` so the learned router knows who answered."""
+    if engine_board_counts is None or frame is None or getattr(frame, "empty", True):
+        return
+    cols = getattr(frame, "columns", [])
+    if "site" not in cols:
+        return
+    if "source" in cols:
+        grouped = frame.groupby([frame["source"].fillna(default_engine or ""), frame["site"]], dropna=True).size()
+        for (src, site), count in grouped.items():
+            eng_key = str(src or default_engine or "").strip().lower()
+            board_key = str(site or "").strip().lower()
+            if eng_key and board_key:
+                bucket = engine_board_counts.setdefault(eng_key, {})
+                bucket[board_key] = int(bucket.get(board_key, 0)) + int(count)
+    elif default_engine:
+        _count_board_rows(engine_board_counts.setdefault(default_engine, {}), frame)
+
+
 # ---------------------------------------------------------------------------
 # JobSpy discovery
 # ---------------------------------------------------------------------------
-
 
 def discover_jobs(
     titles: List[str],
@@ -567,6 +628,9 @@ def discover_jobs(
     distance_miles: Optional[int] = None,
     query_titles: Optional[List[str]] = None,
     country: str = "",
+    board_counts: Optional[Dict[str, int]] = None,
+    engine_board_counts: Optional[Dict[str, Dict[str, int]]] = None,
+    refusals: Optional[Dict[str, int]] = None,
 ) -> Tuple[List[Dict], Dict[str, int]]:
     """Scrape JobSpy boards per title through the adapter orchestrator.
 
@@ -631,6 +695,8 @@ def discover_jobs(
             )
         elif site in _registry.US_ONLY_SITES and country not in ("US", "CA"):
             reason = f"{site} serves only the United States and Canada"
+        elif not _registry.board_serves(site, country):
+            reason = f"{site} publishes only in {_registry.market_label(site)}"
         else:
             reason = f"{site} has no compatible route for this search"
         _record_skips(
@@ -645,6 +711,10 @@ def discover_jobs(
         )
     if not country_sites:
         return [], platform_counts
+
+    _seed_boards(board_counts, country_sites)
+    if engine_board_counts is not None:
+        _seed_boards(engine_board_counts.setdefault("jobspy", {}), country_sites)
 
     for idx, title in enumerate(queries):
         query = {
@@ -667,6 +737,7 @@ def discover_jobs(
                 deduplicate=deduplicate,
                 cache=cache,
                 circuit=circuit,
+                refusals=refusals,
             )
             frames.append(frame)
             _record_skips(skipped, skips)
@@ -677,6 +748,8 @@ def discover_jobs(
                 progress(idx + 1, len(queries), f"Discovering roles: {title}")
 
     merged = pd.concat(frames, ignore_index=True) if frames else None
+    _count_board_rows(board_counts, merged)
+    _count_engine_board_rows(engine_board_counts, merged, default_engine="jobspy")
     jobs = dedupe_jobs(
         _frame_to_jobs(
             merged,
@@ -712,12 +785,18 @@ def discover_jobs(
 
 
 def _sites_for_country(sites: List[str], country: str, route: str) -> List[str]:
-    """Drop the boards that publish nothing outside their own country.
+    """Drop the boards that publish nothing for the search country.
 
     LinkedIn carries listings worldwide, so it survives every country. Indeed
     needs a route, and ZipRecruiter and Glassdoor answer nothing outside the
-    United States and Canada. Asking anyway costs requests and fills the log
-    with a failure that is not the user's fault.
+    United States and Canada. The regional boards in ``BOARD_MARKETS`` answer
+    only their own market: measured on a New York search, bayt returned 20
+    postings with no American location, naukri 17 naming New Delhi, and bdjobs 3
+    naming Dhaka. Asking anyway costs requests and raises the odds of a 429 on
+    the boards that do deliver.
+
+    An unknown country keeps every board, because the sweep has no evidence to
+    drop one and losing reach is worse than one wasted request.
     """
     code = str(country or "").strip().upper()
     kept = list(sites)
@@ -725,7 +804,7 @@ def _sites_for_country(sites: List[str], country: str, route: str) -> List[str]:
         kept = [site for site in kept if site != "indeed"]
     if code and code not in ("US", "CA"):
         kept = [site for site in kept if site not in _registry.US_ONLY_SITES]
-    return kept
+    return [site for site in kept if _registry.board_serves(site, code)]
 
 
 def _matches_titles(title: str, titles: List[str]) -> bool:
@@ -826,6 +905,21 @@ def drop_known_dead(
     if not dead:
         return boards
     return [board for board in boards if board not in dead]
+
+
+def _record_dead_board(board: str, exc: Exception) -> None:
+    """Name a vanished board in the registry so the next sweep does not ask.
+
+    ``record_failure`` refuses a timeout, a 429, or any reason that does not
+    prove the board is gone, so a bad minute cannot retire a live board. Twenty
+    worker threads write one file, so the read-modify-write runs under a lock
+    and no entry is lost to a race.
+    """
+    try:
+        with _HEALTH_LOCK:
+            board_health.record_failure("greenhouse", board, str(exc))
+    except Exception as inner:  # noqa: BLE001 - the registry never aborts a sweep
+        log.debug("Could not record greenhouse:%s as dead: %s", board, inner)
 
 
 
@@ -1114,6 +1208,19 @@ def _discover_sources_core(
                 if s not in seen_boards:
                     greenhouse_boards.append(s)
                     seen_boards.add(s)
+            # A 404 board answers 404 on the next sweep too. Measured 2026-12-08:
+            # 120 of 620 broad boards were gone, which is 120 requests and 120
+            # log lines per sweep. The registry already held that knowledge; the
+            # broad branch simply never read it.
+            before_dead = len(greenhouse_boards)
+            greenhouse_boards = drop_known_dead(
+                greenhouse_boards, "greenhouse", recheck=recheck_boards
+            )
+            if before_dead > len(greenhouse_boards):
+                log.info(
+                    "Greenhouse: skipped %d board(s) recorded as dead within the last 7 days",
+                    before_dead - len(greenhouse_boards),
+                )
         elif not greenhouse_boards:
             greenhouse_boards = _configured_or_seeded(
                 None,
@@ -1142,6 +1249,7 @@ def _discover_sources_core(
                         # real failure still reaches the user without flooding the log.
                         log.debug("Greenhouse board %r failed/not found: %s", board, e)
                         failed.append(board)
+                        _record_dead_board(board, e)
                         _report_board(report, f"greenhouse:{board}", e)
                         continue
                     _add_source_jobs(
@@ -1162,6 +1270,7 @@ def _discover_sources_core(
                     jobs = fetch_greenhouse_board(board, titles=titles)
                 except Exception as e:
                     log.debug("Greenhouse source %r failed: %s", board, e)
+                    _record_dead_board(board, e)
                     _report_board(report, f"greenhouse:{board}", e)
                     continue
                 _add_source_jobs(
@@ -1467,9 +1576,59 @@ def discover_sources(
     return jobs, counts
 
 
+
 # ---------------------------------------------------------------------------
 # Optional engines
 # ---------------------------------------------------------------------------
+
+
+def _filter_engine_sites(
+    names: List[str],
+    configs: Dict[str, dict],
+    country: str,
+    skipped: Optional[List[dict]] = None,
+) -> List[str]:
+    """Drop the engine boards that cannot answer ``country``.
+
+    JobDrop reads the same board names as JobSpy and honours the same regional
+    limits. It makes one merged call per title, so a board that cannot answer
+    costs a request inside that call and returns nothing. Filtering here stops
+    the ask once, before the title loop, and names the board in the skip log.
+
+    An engine that names no boards, or a search with no resolved country, keeps
+    its list untouched: there is nothing to decide and reach is the priority.
+    """
+    kept: List[str] = []
+    for name in names:
+        cfg = configs[name]
+        sites = cfg.get("sites")
+        if not sites:
+            kept.append(name)
+            continue
+        served = [site for site in sites if _registry.board_serves(site, country)]
+        if len(served) == len(sites):
+            kept.append(name)
+            continue
+        for site in sites:
+            if site in served:
+                continue
+            _record_skips(
+                skipped,
+                [
+                    {
+                        "name": f"{name}:{site}",
+                        "reason": (
+                            f"{site} publishes only in {_registry.market_label(site)}"
+                        ),
+                        "count": 1,
+                    }
+                ],
+            )
+        if not served:
+            continue
+        cfg["sites"] = served
+        kept.append(name)
+    return kept
 
 
 def discover_engines(
@@ -1489,6 +1648,9 @@ def discover_engines(
     salary_from_description: bool = True,
     query_titles: Optional[List[str]] = None,
     country: str = "",
+    board_counts: Optional[Dict[str, int]] = None,
+    engine_board_counts: Optional[Dict[str, Dict[str, int]]] = None,
+    refusals: Optional[Dict[str, int]] = None,
 ) -> Tuple[List[Dict], Dict[str, int]]:
     """Run the optional engines (hirehunt, openroles, jobdrop) if enabled.
 
@@ -1500,7 +1662,17 @@ def discover_engines(
     if not names or runtime is None:
         return [], {}
 
-    configs = {name: runtime["engines"].get(name, {}) for name in names}
+    configs = {name: dict(runtime["engines"].get(name) or {}) for name in names}
+    # JobDrop obeys the same regional limits as JobSpy, so trim its board list
+    # once rather than inside every title query.
+    names = _filter_engine_sites(names, configs, country, skipped)
+    if not names:
+        return [], {}
+    for name in names:
+        sites_for_name = configs[name].get("sites") or []
+        _seed_boards(board_counts, sites_for_name)
+        if engine_board_counts is not None:
+            _seed_boards(engine_board_counts.setdefault(name, {}), sites_for_name)
     cache = cache if cache is not None else build_cache(runtime)
     circuit = circuit or build_circuit(runtime)
     search_titles = list(titles or [])
@@ -1536,6 +1708,7 @@ def discover_engines(
                 deduplicate=deduplicate,
                 cache=cache,
                 circuit=circuit,
+                refusals=refusals,
             )
             frames.append(frame)
             _record_skips(skipped, skips)
@@ -1546,6 +1719,12 @@ def discover_engines(
                 progress(idx + 1, len(query_titles), f"Searching {', '.join(names)}: {title}")
 
     merged = pd.concat(frames, ignore_index=True) if frames else None
+    _count_board_rows(board_counts, merged)
+    _count_engine_board_rows(
+        engine_board_counts,
+        merged,
+        default_engine=names[0] if len(names) == 1 else None,
+    )
     jobs = dedupe_jobs(
         _frame_to_jobs(
             merged,
@@ -1557,6 +1736,106 @@ def discover_engines(
             filter_titles=True,
             salary_from_description=salary_from_description,
             currency=currency,
+        ),
+        enabled=deduplicate,
+    )
+    counts: Dict[str, int] = {}
+    for job in jobs:
+        platform = job.get("platform", "Direct")
+        counts[platform] = counts.get(platform, 0) + 1
+    return jobs, counts
+
+
+TOP_UP_TIMEOUT_SECONDS = 30.0
+
+
+def top_up_board(
+    engine_name: str,
+    board: str,
+    titles: List[str],
+    location: str = "",
+    remote_only: bool = False,
+    include_hybrid: bool = True,
+    min_salary: int = 0,
+    *,
+    runtime: Dict,
+    deduplicate: bool = True,
+    cache: Optional[ResultCache] = None,
+    circuit: Optional[CircuitBreaker] = None,
+    country: str = "",
+    salary_from_description: bool = True,
+    limit_titles: int = 3,
+    timeout_seconds: Optional[float] = None,
+    refusals: Optional[Dict[str, int]] = None,
+    engine_board_counts: Optional[Dict[str, Dict[str, int]]] = None,
+) -> Tuple[List[Dict], Dict[str, int]]:
+    """Ask one engine for one board after that board's owner returned nothing.
+
+    Both adapters honour ``query["sites"]``, so a single-board call needs no
+    config surgery. The title list is capped and the per-title timeout is
+    bounded at ``TOP_UP_TIMEOUT_SECONDS`` (30 s by default) so a throttled
+    sibling cannot burn the whole sweep budget.
+    """
+    if engine_name not in ADAPTERS or not board:
+        return [], {}
+
+    configs = {engine_name: dict(runtime["engines"].get(engine_name) or {})}
+    cache = cache if cache is not None else build_cache(runtime)
+    circuit = circuit or build_circuit(runtime)
+    route = _registry.indeed_route(country)
+    cap = (
+        float(timeout_seconds)
+        if timeout_seconds is not None
+        else float((runtime.get("routing") or {}).get("top_up_timeout_seconds") or TOP_UP_TIMEOUT_SECONDS)
+    )
+    bound = min(_timeout(runtime), cap) if cap > 0 else _timeout(runtime)
+    frames = []
+
+    if engine_board_counts is not None:
+        _seed_boards(engine_board_counts.setdefault(engine_name, {}), [board])
+
+    for title in list(titles)[: max(1, int(limit_titles))]:
+        query = {
+            "keywords": title,
+            "location": location,
+            "limit": 25,
+            "remote_only": remote_only,
+            "hours_old": 72,
+            "country_indeed": route or "usa",
+            "country": country,
+            "deduplicate": deduplicate,
+            "sites": [board],
+        }
+        try:
+            frame, _skips = scrape_all_sync(
+                query,
+                [engine_name],
+                configs,
+                timeout_per_source=bound,
+                deduplicate=deduplicate,
+                cache=cache,
+                circuit=circuit,
+                refusals=refusals,
+            )
+            frames.append(frame)
+        except Exception as exc:
+            log.debug(
+                "Top-up for %s:%s failed for %r: %s", engine_name, board, title, exc
+            )
+
+    merged = pd.concat(frames, ignore_index=True) if frames else None
+    _count_engine_board_rows(engine_board_counts, merged, default_engine=engine_name)
+    jobs = dedupe_jobs(
+        _frame_to_jobs(
+            merged,
+            location=location,
+            titles=list(titles),
+            remote_only=remote_only,
+            include_hybrid=include_hybrid,
+            min_salary=min_salary,
+            filter_titles=True,
+            salary_from_description=salary_from_description,
+            currency=_registry.currency(country),
         ),
         enabled=deduplicate,
     )

@@ -11,8 +11,39 @@ from typing import Optional
 # The application directory is the repo root (one level above engine/).
 _DEFAULT_LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
 _LOG_FILE_PREFIX = "sweepy_"
+_THIRD_PARTY_PREFIXES = ("JobSpy:", "Jobdrop:", "jobdrop")
+_SUPPRESSED_LEVEL = logging.CRITICAL + 1
+_CONSOLE_MODE = "grouped"
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+def set_console_mode(mode: str) -> None:
+    """Remember the active console mode and sync third-party library loggers."""
+    global _CONSOLE_MODE
+    _CONSOLE_MODE = mode
+    sync_third_party_console_handlers(mode)
+
+
+def sync_third_party_console_handlers(mode: Optional[str] = None) -> None:
+    """Silence JobSpy/JobDrop stderr stream handlers unless console mode is verbose.
+
+    Those libraries attach their own ``StreamHandler(<stderr>)`` with
+    ``propagate=False``, so changing ``sweepy``'s logger never quieted them.
+    Custom non-stream handlers (used to detect 429 refusals) are left untouched.
+    """
+    active = mode or _CONSOLE_MODE
+    target_level = logging.INFO if active == "verbose" else _SUPPRESSED_LEVEL
+    for name, logger in list(logging.root.manager.loggerDict.items()):
+        if not isinstance(logger, logging.Logger):
+            continue
+        if not name.startswith(_THIRD_PARTY_PREFIXES):
+            continue
+        for handler in logger.handlers:
+            if isinstance(handler, logging.StreamHandler) and not isinstance(
+                handler, logging.FileHandler
+            ):
+                handler.setLevel(target_level)
 
 
 def default_log_dir() -> str:

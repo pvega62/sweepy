@@ -2,6 +2,24 @@
 
 Sweepy records every change in this file. It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) for the format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for the version numbers.
 
+## [4.3] - 2026-12-11
+
+### Added
+- **Board routing and top-up escalation (`engine/routing.py`).** When `sources.routing.enabled` is true, `partition()` assigns each shared board between `jobspy` and `jobdrop` so neither engine sends duplicate queries to the same host. `top_up_plan()` and `top_up_board()` ask the sibling engine (capped at 3 titles and 30 s per title) only when the owner returns zero rows or hits HTTP `429`, and skip siblings that already hit `429` on that board in the same sweep.
+- **Learned routing yields (`engine/board_health.py`).** `record_board_yields()` and `load_board_yields()` track per-board `rows / titles` history in `data/sources/routing_yields.json` (5-run window, 7-day TTL). `learned_owners()` shifts ownership when a challenger beats the current owner by at least 1.25×.
+- **Request-level HTTP 429 counter (`engine/adapters/base.py`, `jobspy_adapter.py`, `jobdrop_adapter.py`, `discovery.py`).** Adapters count per-attempt `429` refusals (including retries and `Jobdrop:<Board>` logs) and surface `refusals` in `run_sweep_pipeline()` and the MCP `run_sweep` / `get_sweep_status` payloads.
+
+### Changed
+- **Region-matched aggregator boards (`engine/countries.py`, `engine/discovery.py`).** `_sites_for_country()` and `_filter_engine_sites()` drop boards that do not serve the search country before the title loop starts (measured on a New York sweep: 228 → 168 board asks before routing, 132 after routing).
+- **Greenhouse listing-first reads (`engine/sources/greenhouse.py`, `engine/discovery.py`).** `fetch_greenhouse_board()` drops `content=true` from the listing request and fetches individual posting bodies only for matching titles (measured on three live boards: 7.66 MB → 0.57 MB, 13.4× fewer bytes, same kept roles). Broad mode skips slugs recorded in `data/sources/greenhouse_dead.txt` and records new `404`s under a thread lock.
+- **Enrichment inversion and single résumé parse (`engine/scorer.py`, `swee.py`).** `swee.py` disables `jobspy.fetch_descriptions` when parallel backfill runs, parses résumé signals once via `resume_signals()`, and re-scores only the cards that gained a body (measured on 166 postings: 3.87 s → 2.33 s, 1.54 s saved).
+- **MCP defaults (`server.py`).** `_default_mcp_sources_config()` enables `sources.routing.enabled: true` on new profiles, `orchestrator_config` accepts `parallel_engines` and `engine_stagger_seconds`, and `_sweep_payload()` / `_engine_plan_payload()` expose `routing` and `refusals`.
+- **Profiles and documentation.** Cleaned up `profiles/*.yaml`, `docusaurus/docs/sweepy/setup.mdx`, and `README.md` to match routing, `fetch_descriptions: false` with backfill, and listing-first Greenhouse reads.
+
+### Fixed
+- **JobSpy `429` retries (`engine/adapters/jobspy_adapter.py`).** Retries now re-send only the board that refused (instead of all boards in the call) and wait the `Retry-After` delay when named.
+- **Live routing A/B coverage gap.** Escalating `429`-throttled boards alongside zero-row boards eliminated a 3-role loss observed in the first live A/B run (second live run: 160 → 130 board asks, 181 → 184 delivered, 0 lost roles, 393.9 s → 262.4 s).
+
 ## [4.2.0] - 2026-12-09
 
 ### Added

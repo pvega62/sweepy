@@ -348,3 +348,47 @@ def test_create_profile_leaves_openroles_off_until_it_is_asked(tmp_path, monkeyp
     assert data["status"] == "ok", data
     assert "openroles" not in data["enabled_engines"]
     assert "curated seed lists" in data["engines_not_enabled"]["openroles"]
+
+
+def test_create_profile_enables_routing_and_parallel_orchestrator(tmp_path, monkeypatch):
+    import yaml
+
+    monkeypatch.setattr(server, "_WORKSPACE", str(tmp_path))
+    created = json.loads(
+        server.create_profile(
+            name="Alice",
+            titles=["UX Writer"],
+            location="New York, NY",
+            resume_path=str(_pdf(tmp_path)),
+            orchestrator_config={
+                "timeout_per_source_seconds": 120,
+                "parallel_engines": True,
+                "engine_stagger_seconds": 1.5,
+            },
+        )
+    )
+    assert created["status"] == "ok", created
+    saved = yaml.safe_load(open(created["profile_path"], encoding="utf-8"))
+    assert saved["sources"]["routing"] == {"enabled": True}
+    assert saved["orchestrator"]["parallel_engines"] is True
+    assert saved["orchestrator"]["engine_stagger_seconds"] == 1.5
+
+
+def test_sweep_payload_surfaces_refusals_and_routing():
+    job = server._SweepJob(None, True, False, None)
+    job.status = "completed"
+    job.result = {
+        "discovered_count": 10,
+        "new_count": 5,
+        "previously_seen_count": 0,
+        "active_count": 5,
+        "top_roles": [],
+        "cards": [],
+        "skipped_sources": [],
+        "refusals": {"jobspy:linkedin": 2},
+        "routing": {"enabled": True, "moved": {"jobdrop": ["linkedin"]}},
+    }
+    payload = json.loads(server._sweep_payload(job))
+    assert payload["refusals"] == {"jobspy:linkedin": 2}
+    assert payload["routing"]["enabled"] is True
+    assert payload["routing"]["moved"] == {"jobdrop": ["linkedin"]}

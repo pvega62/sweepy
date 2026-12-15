@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import pandas as pd
 
 from engine.adapters.base import (
@@ -9,6 +11,58 @@ from engine.adapters.base import (
     supported_kwargs,
 )
 from engine.engine_defaults import DEFAULT_JOBDROP_SITES
+from engine.logging import sync_third_party_console_handlers
+
+_BOARD_LOGGER_PREFIX = "Jobdrop:"
+_JOBDROP_LABELS = {
+    "linkedin": "LinkedIn",
+    "indeed": "Indeed",
+    "glassdoor": "Glassdoor",
+    "zip_recruiter": "ZipRecruiter",
+    "google": "Google",
+    "careerbuilder": "CareerBuilder",
+    "adzuna": "Adzuna",
+    "jooble": "Jooble",
+    "builtin": "BuiltIn",
+    "dice": "Dice",
+    "kforce": "Kforce",
+    "bayt": "Bayt",
+    "naukri": "Naukri",
+}
+
+
+class _JobDropFailureHandler(logging.Handler):
+    """Collect JobDrop's per-board error records for the current call."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.ERROR)
+        self.records: list[tuple[str, str]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            name = record.name or ""
+            if not name.startswith(_BOARD_LOGGER_PREFIX):
+                return
+            board = name[len(_BOARD_LOGGER_PREFIX):].strip()
+            message = record.getMessage().strip()
+            self.records.append((board, message))
+        except Exception:
+            return
+
+
+def _jobdrop_loggers(sites: list[str]) -> list[logging.Logger]:
+    names = {
+        name
+        for name in list(logging.root.manager.loggerDict)
+        if name.startswith(_BOARD_LOGGER_PREFIX)
+    }
+    for site in sites:
+        key = site.strip().lower()
+        names.add(f"{_BOARD_LOGGER_PREFIX}{site}")
+        names.add(f"{_BOARD_LOGGER_PREFIX}{site.title()}")
+        if key in _JOBDROP_LABELS:
+            names.add(f"{_BOARD_LOGGER_PREFIX}{_JOBDROP_LABELS[key]}")
+    return [logging.getLogger(name) for name in sorted(names)]
 
 
 class JobDropAdapter(ScraperAdapter):
@@ -63,4 +117,19 @@ class JobDropAdapter(ScraperAdapter):
             "linkedin_fetch_description": fetch_descriptions and "linkedin" in sites,
             "fetch_description": fetch_descriptions,
         }
-        return scrape_jobs(**supported_kwargs(scrape_jobs, kwargs))
+        handler = _JobDropFailureHandler()
+        targets = _jobdrop_loggers(sites)
+        sync_third_party_console_handlers()
+        for target in targets:
+            target.addHandler(handler)
+        try:
+            return scrape_jobs(**supported_kwargs(scrape_jobs, kwargs))
+        finally:
+            for target in targets:
+                target.removeHandler(handler)
+            for board, message in handler.records:
+                if "429" not in str(message):
+                    continue
+                site_key = board.strip().lower()
+                self.record_refusal(site_key)
+                self.record_issue(site_key, message or "rate limited (429)")

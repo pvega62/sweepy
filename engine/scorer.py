@@ -436,6 +436,11 @@ def _resume_signals(resume_path: str, must_have_skills: List[str]) -> Tuple[List
     return list(keywords.values())[:_MAX_KEYWORDS], resume_text
 
 
+def resume_signals(resume_path: str, must_have_skills: List[str]) -> Tuple[List[str], str]:
+    """The keywords and coverage text one résumé yields, for reuse across passes."""
+    return _resume_signals(resume_path, must_have_skills)
+
+
 def _add_keyword(keywords: Dict[str, str], term: str, max_len: int = 60) -> None:
     """Merge one candidate term into ``keywords``, keyed by its lower-cased form.
 
@@ -759,9 +764,17 @@ def score_jobs(
     keywords_weight: float = 1.0,
     progress: Optional[Callable[[int, int, str], None]] = None,
     synonyms: Optional[Dict[str, Tuple[str, ...]]] = None,
+    signals: Optional[Tuple[List[str], str]] = None,
 ) -> Tuple[List[Dict], List[str]]:
-    """Score jobs against resume keywords and attach badge, matches, and playbook."""
-    keywords, resume_text = _resume_signals(resume_path, must_have_skills)
+    """Score jobs against resume keywords and attach badge, matches, and playbook.
+
+    A sweep scores twice: once on the titles it discovered, and again after it
+    fills the missing posting bodies. Pass the first call's ``signals`` to the
+    second so the résumé is read and parsed once rather than on every pass.
+    """
+    keywords, resume_text = (
+        signals if signals is not None else _resume_signals(resume_path, must_have_skills)
+    )
 
     scored_jobs = []
 

@@ -1,0 +1,116 @@
+{
+  "adzuna": {
+    "jobdrop": {
+      "history": [
+        12.833,
+        12.583,
+        0.0
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "builtin": {
+    "jobdrop": {
+      "history": [
+        11.333,
+        11.25,
+        11.0
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "careerbuilder": {
+    "jobdrop": {
+      "history": [
+        0.667,
+        3.25,
+        1.833
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "dice": {
+    "jobdrop": {
+      "history": [
+        22.333,
+        20.333,
+        19.583
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "glassdoor": {
+    "jobspy": {
+      "history": [
+        13.917,
+        14.0,
+        15.833
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "indeed": {
+    "hirehunt": {
+      "history": [
+        6.5
+      ],
+      "updated": "2026-12-13"
+    },
+    "jobdrop": {
+      "history": [
+        13.833,
+        13.667,
+        9.667
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "jooble": {
+    "jobdrop": {
+      "history": [
+        25.0,
+        24.917,
+        23.5
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "kforce": {
+    "jobdrop": {
+      "history": [
+        16.333,
+        16.333,
+        0.0
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "linkedin": {
+    "jobdrop": {
+      "history": [
+        16.667,
+        18.417,
+        16.167
+      ],
+      "updated": "2026-12-13"
+    },
+    "jobspy": {
+      "history": [
+        4.583,
+        10.0,
+        16.667
+      ],
+      "updated": "2026-12-13"
+    }
+  },
+  "zip_recruiter": {
+    "jobspy": {
+      "history": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "updated": "2026-12-13"
+    }
+  }
+}

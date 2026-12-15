@@ -70,7 +70,7 @@ sources:
     indeed: true
     glassdoor: true
     zip_recruiter: true
-    fetch_descriptions: true
+    fetch_descriptions: false
 
   # SmartRecruiters carries employers with large field and hourly workforces.
   # ``country: us`` skips overseas postings before fetching any descriptions.

@@ -189,7 +189,11 @@ def _default_mcp_sources_config() -> tuple[dict, dict]:
             not_enabled[name] = "; ".join(errors)
             continue
         enabled.append(name)
-    return {"enabled": enabled, "seed_lists": {"enabled": False}}, not_enabled
+    return {
+        "enabled": enabled,
+        "seed_lists": {"enabled": False},
+        "routing": {"enabled": True},
+    }, not_enabled
 
 
 def _allow_external_writes() -> bool:
@@ -345,6 +349,8 @@ def _validate_runtime_config(
         unknown = set(orchestrator_config) - {
             "timeout_per_source_seconds",
             "circuit_breaker",
+            "parallel_engines",
+            "engine_stagger_seconds",
         }
         if unknown:
             raise ValueError(
@@ -355,6 +361,16 @@ def _validate_runtime_config(
         if timeout is not None and (type(timeout) is not int or timeout < 1):
             raise ValueError(
                 "orchestrator_config.timeout_per_source_seconds must be a positive integer"
+            )
+        parallel = orchestrator_config.get("parallel_engines")
+        if parallel is not None and type(parallel) is not bool:
+            raise ValueError("orchestrator_config.parallel_engines must be a boolean")
+        stagger = orchestrator_config.get("engine_stagger_seconds")
+        if stagger is not None and (
+            type(stagger) not in (int, float) or isinstance(stagger, bool) or stagger < 0
+        ):
+            raise ValueError(
+                "orchestrator_config.engine_stagger_seconds must be a non-negative number"
             )
 
         breaker = orchestrator_config.get("circuit_breaker")
@@ -755,6 +771,7 @@ def _engine_plan_payload(profile_data: dict, runtime: dict) -> dict:
         "boards_in_use": _boards_in_use(profile_data, runtime),
         "locale_boards": _locale_board_state(profile_data, country, location),
         "engines_not_enabled": _engines_not_enabled(runtime, profile_data),
+        "routing": copy.deepcopy(runtime.get("routing") or {}),
         "sources": copy.deepcopy(profile_data.get("sources") or {}),
     }
 
@@ -1387,6 +1404,8 @@ def _sweep_payload(job: "_SweepJob") -> str:
         assessment_mode=mode,
         assessment_required=mode == "agent" or _judgments_required(),
         skipped_sources=results.get("skipped_sources", []),
+        refusals=results.get("refusals") or {},
+        routing=results.get("routing") or {},
         expired_count=results.get("expired_count", 0),
         removed=results.get("removed", []),
         notes=results.get("notes") or [],

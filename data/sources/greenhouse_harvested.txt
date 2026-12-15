@@ -31,3 +31,6 @@ paulweiss
 gusto
 newsbreak
 verkada
+tailscale
+patientpoint
+zscaler

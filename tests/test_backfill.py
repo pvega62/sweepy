@@ -1,5 +1,7 @@
 """Tests for selective posting-body backfill."""
 
+import time
+
 import engine.backfill as backfill
 
 
@@ -192,3 +194,124 @@ def test_backfill_default_fetch_keeps_http_failures_quiet(monkeypatch):
 
     assert backfill.backfill_descriptions(jobs) == 0
     assert jobs[0]["description"] == ""
+
+
+def test_backfill_prefers_the_schema_jobposting_body():
+    """Built In publishes the posting as ld+json, escaped as ld&#x2B;json.
+
+    The whole page opens with the site menu, so reading the structured text is
+    the difference between a posting and a page dump. Measured 2026-12-10:
+    7,612 characters of posting text against 11,031 of page, same URL.
+    """
+    body = "Requirement text. " * 40
+    page = (
+        "<html><body><nav>Companies Jobs Articles Can't find your company</nav>"
+        "<script type=\"application/ld&#x2B;json\">"
+        '{"@context":"https://schema.org","@graph":[{"@type":"JobPosting",'
+        '"title":"Technical Writer","description":"<p>' + body + "</p>\"}]}"
+        "</script>"
+        "<div>Post a Job</div></body></html>"
+    )
+    jobs = [_job()]
+
+    assert backfill.backfill_descriptions(jobs, fetch=lambda url, timeout: page) == 1
+    assert jobs[0]["description"].startswith("Requirement text.")
+    assert "Can't find your company" not in jobs[0]["description"]
+
+
+def test_backfill_ignores_a_jobposting_blurb():
+    """A teaser that is much shorter than the page is not the posting."""
+    page = (
+        "<html><body><p>" + "Requirement text. " * 60 + "</p>"
+        "<script type=\"application/ld+json\">"
+        '{"@type":"JobPosting","description":"Apply now."}</script>'
+        "<p>" + "More requirements. " * 40 + "</p>"
+        "</body></html>"
+    )
+    jobs = [_job()]
+
+    assert backfill.backfill_descriptions(jobs, fetch=lambda url, timeout: page) == 1
+    assert "Apply now." not in jobs[0]["description"]
+    assert len(jobs[0]["description"]) > 500
+
+
+def test_backfill_retries_a_refused_fetch(monkeypatch):
+    """Measured 2026-12-08: builtin.com answered 429 to 23 of 40 body fetches,
+    and every one of those cards shipped with no body."""
+    calls = []
+
+    class Response:
+        def __init__(self, status, text=""):
+            self.status_code = status
+            self.text = text
+            self.headers = {}
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if len(calls) == 1:
+            return Response(429)
+        return Response(200, _page())
+
+    monkeypatch.setattr(backfill.requests, "get", fake_get)
+    monkeypatch.setattr(backfill.time, "sleep", lambda seconds: None)
+    jobs = [_job()]
+
+    assert backfill.backfill_descriptions(jobs) == 1
+    assert len(calls) == 2
+    assert jobs[0]["description_backfilled"] is True
+
+
+def test_backfill_gives_up_after_three_refusals(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 429
+        text = ""
+        headers = {}
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return Response()
+
+    monkeypatch.setattr(backfill.requests, "get", fake_get)
+    monkeypatch.setattr(backfill.time, "sleep", lambda seconds: None)
+    jobs = [_job()]
+
+    assert backfill.backfill_descriptions(jobs) == 0
+    assert len(calls) == backfill._MAX_ATTEMPTS
+    assert jobs[0]["description"] == ""
+
+
+def test_backfill_honors_a_retry_after_header(monkeypatch):
+    waits = []
+
+    class Response:
+        status_code = 429
+        text = ""
+        headers = {"retry-after": "2"}
+
+    monkeypatch.setattr(backfill.requests, "get", lambda *a, **k: Response())
+    monkeypatch.setattr(backfill.time, "sleep", waits.append)
+
+    assert backfill._default_fetch("https://builtin.com/job/x/1", 5) is None
+    assert waits == [2.0, 2.0]
+
+
+def test_backfill_stops_at_its_time_budget():
+    """A stall must not hold the report: the pass returns what it has."""
+    seen = []
+
+    def slow_fetch(url, timeout):
+        seen.append(url)
+        time.sleep(0.02)
+        return _page()
+
+    jobs = [_job(f"https://a/{index}") for index in range(30)]
+
+    filled = backfill.backfill_descriptions(
+        jobs, limit=30, workers=1, budget_seconds=0.05, fetch=slow_fetch
+    )
+
+    assert filled < 30
+    assert len(seen) < 30
+    assert filled == sum(1 for job in jobs if job.get("description_backfilled"))

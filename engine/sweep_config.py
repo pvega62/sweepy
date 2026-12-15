@@ -278,6 +278,52 @@ def normalize_sources(profile: Optional[dict]) -> dict:
                 enabled.append(name)
 
     enabled = [name for name in _ENGINE_ORDER if name in enabled and name not in disabled]
+
+    # Routing gives each shared board one owner, so the same host is not asked
+    # twice for the same posting. Measured 2026-12-10: five boards appeared in
+    # both libraries, which cost 60 duplicate board queries per 12-title sweep
+    # and tripped LinkedIn's throttle. Off by default, so a profile keeps its
+    # current behaviour until it sets ``sources.routing.enabled: true``.
+    #
+    # The split runs after the engine list because an engine that is not running
+    # cannot take a board, and a board nothing asks is a coverage deletion.
+    routing_enabled = bool((raw.get("routing") or {}).get("enabled"))
+    routing_moved: Dict[str, List[str]] = {}
+    routing_before: Dict[str, List[str]] = {}
+    routing_owners: Dict[str, str] = {}
+    if routing_enabled:
+        from engine.board_health import load_board_yields
+        from engine.routing import learned_owners, partition
+
+        routing_cfg = raw.get("routing") or {}
+        yields = (
+            load_board_yields()
+            if routing_cfg.get("learned", True)
+            else {}
+        )
+        routing_owners = learned_owners(yields)
+        routing_before = {
+            "jobspy": list(engines["jobspy"].get("sites") or []),
+            "jobdrop": list(engines["jobdrop"].get("sites") or []),
+        }
+        kept_jobspy, kept_jobdrop, routing_moved = partition(
+            routing_before["jobspy"],
+            routing_before["jobdrop"],
+            active=set(enabled),
+            owners=routing_owners,
+        )
+        engines["jobspy"]["sites"] = kept_jobspy
+        engines["jobdrop"]["sites"] = kept_jobdrop
+        for name in ("jobspy", "jobdrop"):
+            if routing_moved[name]:
+                log.info("routing: %s gives up %s", name, ", ".join(routing_moved[name]))
+        # An engine whose every board belongs to the other one has nothing to
+        # ask. Leaving it enabled would send the adapter to its defaults, which
+        # restores the boards routing just removed.
+        for name in ("jobspy", "jobdrop"):
+            if name in enabled and not engines[name].get("sites"):
+                enabled.remove(name)
+                log.info("routing: %s has no boards of its own and stays off", name)
     for name in enabled:
         if name not in ADAPTERS:
             log.warning("Unknown job engine %r ignored", name)
@@ -290,12 +336,21 @@ def normalize_sources(profile: Optional[dict]) -> dict:
         **((profile.get("orchestrator") or {}).get("circuit_breaker") or {}),
     }
 
+    routing_info: dict = {
+        "enabled": routing_enabled,
+        "moved": routing_moved,
+        "before": routing_before,
+    }
+    if routing_enabled:
+        routing_info["owners"] = routing_owners
+
     return {
         "enabled": [name for name in enabled if name in ADAPTERS],
         "engines": engines,
         "cache": cache,
         "history": history,
         "orchestrator": orchestrator,
+        "routing": routing_info,
         "legacy_platforms": "enabled" not in raw,
     }
 
